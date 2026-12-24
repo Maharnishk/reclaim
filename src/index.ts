@@ -1,29 +1,15 @@
 
-import { openDatabase } from "./storage/database.js";
+import {
+    inspectWorkspace
+} from "./core/checkpoint/workspace.js";
 
-const db = openDatabase();
+const state = inspectWorkspace(process.cwd());
 
-try {
-    console.log("RECLAIM Database Engine");
-    console.log("Database initialized successfully.");
+console.log("RECLAIM Workspace Inspector");
+console.log("Repository:", state.root);
+console.log("Branch:", state.branch ?? "Detached HEAD");
+console.log("HEAD:", state.headCommit);
+console.log("Clean:", state.isClean);
+console.log("Changes:", state.changes.length);
 
-    const tables = db.prepare(`
-        SELECT name FROM sqlite_master
-        WHERE type = 'table'
-        AND name NOT LIKE 'sqlite_%'
-        ORDER BY name
-    `).all();
-
-    console.table(tables);
-
-    const version = db.prepare(
-        "PRAGMA user_version"
-    ).get();
-
-    console.log(
-        "Schema version:",
-        version?.user_version
-    );
-} finally {
-    db.close();
-}
+console.table(state.changes);
