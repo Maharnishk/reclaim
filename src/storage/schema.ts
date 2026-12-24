@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -96,3 +96,55 @@ CREATE INDEX idx_checkpoints_session
 CREATE INDEX idx_checkpoints_attempt
     ON checkpoints(attempt_id);
 `;
+
+export const MIGRATION_V3 = `
+CREATE TABLE validations (
+    id TEXT PRIMARY KEY NOT NULL,
+
+    checkpoint_id TEXT NOT NULL
+        REFERENCES checkpoints(id),
+
+    kind TEXT NOT NULL CHECK (
+        kind IN ('test', 'typecheck', 'lint', 'build')
+    ),
+
+    status TEXT NOT NULL CHECK (
+        status IN ('passed', 'failed', 'error')
+    ),
+
+    source TEXT NOT NULL CHECK (
+        source = 'reported'
+    ),
+
+    passed_tests INTEGER,
+    total_tests INTEGER,
+
+    duration_ms INTEGER NOT NULL
+        CHECK (duration_ms >= 0),
+
+    summary TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+
+    CHECK (
+        (passed_tests IS NULL AND total_tests IS NULL)
+        OR (
+            kind = 'test'
+            AND passed_tests IS NOT NULL
+            AND total_tests IS NOT NULL
+            AND passed_tests >= 0
+            AND total_tests >= passed_tests
+            AND (
+                status != 'passed'
+                OR (
+                    passed_tests = total_tests
+                    AND total_tests > 0
+                )
+            )
+        )
+    )
+) STRICT;
+
+CREATE INDEX idx_validations_checkpoint
+    ON validations(checkpoint_id);
+`;
+
