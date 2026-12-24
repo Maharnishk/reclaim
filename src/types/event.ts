@@ -19,7 +19,7 @@ export type EventSeverity =
 export interface AgentEvent {
     id: string;
     sessionId: string;
-    attemptId: string;
+    attemptId: string | null;
     type: EventType;
     severity: EventSeverity;
     message: string;

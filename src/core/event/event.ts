@@ -8,7 +8,7 @@ import type {
 
 export function createEvent(
     sessionId: string,
-    attemptId: string,
+    attemptId: string | null,
     type: EventType,
     message: string,
     severity: EventSeverity = "info",

@@ -1,64 +1,29 @@
 
-import { createTask } from "./core/session/task.js";
-import { createSession } from "./core/session/session.js";
-import { createAttempt } from "./core/session/attempt.js";
+import { openDatabase } from "./storage/database.js";
 
-import {
-    updateTaskStatus,
-    updateSessionStatus,
-    updateAttemptStatus
-} from "./core/state/lifecycle.js";
-
-let task = createTask(
-    "Implement dark mode",
-    "Add dark mode support",
-    process.cwd()
-);
-
-task = updateTaskStatus(task, "running");
-
-let session = createSession(task.id, "grok-build");
-
-let attempt = createAttempt(
-    session.id,
-    1,
-    "Implement theme switching"
-);
-
-console.log("RECLAIM State Transition Test");
-
-console.log("Initial states:");
-console.table({
-    task: task.status,
-    session: session.status,
-    attempt: attempt.status
-});
-
-attempt = updateAttemptStatus(
-    attempt,
-    "failed",
-    "TypeScript compilation failed"
-);
-
-session = updateSessionStatus(session, "failed");
-task = updateTaskStatus(task, "failed");
-
-console.log("Updated states:");
-console.table({
-    task: task.status,
-    session: session.status,
-    attempt: attempt.status
-});
-
-console.log("Failure reason:", attempt.failureReason);
-
-console.log("Testing invalid transition:");
+const db = openDatabase();
 
 try {
-    updateAttemptStatus(attempt, "running");
-    throw new Error("Invalid transition was accepted");
-} catch (error) {
+    console.log("RECLAIM Database Engine");
+    console.log("Database initialized successfully.");
+
+    const tables = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type = 'table'
+        AND name NOT LIKE 'sqlite_%'
+        ORDER BY name
+    `).all();
+
+    console.table(tables);
+
+    const version = db.prepare(
+        "PRAGMA user_version"
+    ).get();
+
     console.log(
-        error instanceof Error ? error.message : error
+        "Schema version:",
+        version?.user_version
     );
+} finally {
+    db.close();
 }
