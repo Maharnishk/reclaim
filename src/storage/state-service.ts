@@ -115,12 +115,13 @@ export class StateService {
         });
     }
 
-    startRun(
-        title: string,
-        description: string,
-        workspacePath: string,
-        agent: string
-    ) {
+  startRun(
+    title: string,
+    description: string,
+    workspacePath: string,
+    agent: string,
+    externalSessionId?: string
+) {
         return withTransaction(this.db, () => {
             const task = updateTaskStatus(
                 createTask(title, description, workspacePath),
@@ -129,7 +130,12 @@ export class StateService {
 
             this.tasks.insert(task);
 
-            const session = createSession(task.id, agent);
+            const session = {
+            ...createSession(task.id, agent),
+            ...(externalSessionId !== undefined
+                ? { externalSessionId }
+                    : {})
+                };
             this.sessions.insert(session);
 
             const attempt = createAttempt(
