@@ -24,6 +24,8 @@ import type { RestorationResult } from
 import type { RecoveryHandoff } from
     "../types/handoff.js";
 
+    import type { RecoveryOptions } from
+    "../types/recovery.js";
 export class HandoffService {
     private readonly recommendation: RecommendationService;
 
@@ -33,10 +35,11 @@ export class HandoffService {
     }
 
     generate(
-        taskId: string,
-        restoration: RestorationResult,
-        approved: boolean
-    ): RecoveryHandoff {
+    taskId: string,
+    restoration: RestorationResult,
+    approved: boolean,
+    options: RecoveryOptions = {}
+): RecoveryHandoff {
 
         if (approved !== true) {
             throw new Error(
@@ -61,7 +64,10 @@ export class HandoffService {
 
         // Re-evaluate the recovery recommendation.
         const recommendation =
-            this.recommendation.recommend(taskId);
+    this.recommendation.recommend(
+        taskId,
+        options
+    );
 
         const selected =
             recommendation.selectedCheckpoint;

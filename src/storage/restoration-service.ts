@@ -65,8 +65,12 @@ export class RestorationService {
 
         // Revalidate the previously approved preview.
         const current = this.recovery.preview(
-            approvedPreview.checkpoint.id
-        );
+    approvedPreview.checkpoint.id,
+    {
+        allowDirtyWorkspace:
+            approvedPreview.allowDirtyWorkspace === true
+    }
+);
 
         if (!current.eligible) {
             throw new Error(

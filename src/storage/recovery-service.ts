@@ -12,7 +12,8 @@ import { TaskRepository } from "./repositories/task-repository.js";
 
 import type {
     RecoveryPreview,
-    RecoveryBlocker
+    RecoveryBlocker,
+    RecoveryOptions
 } from "../types/recovery.js";
 
 export class RecoveryService {
@@ -26,7 +27,10 @@ export class RecoveryService {
         this.tasks = new TaskRepository(db);
     }
 
-    preview(checkpointId: string): RecoveryPreview {
+   preview(
+    checkpointId: string,
+    options: RecoveryOptions = {}
+): RecoveryPreview {
         const checkpoint =
             this.checkpoints.findById(checkpointId);
 
@@ -85,9 +89,30 @@ export class RecoveryService {
 
         const blockers: RecoveryBlocker[] = [];
 
-        if (!workspace.isClean) {
-            blockers.push("WORKSPACE_DIRTY");
-        }
+        
+const allowDirtyWorkspace =
+    options.allowDirtyWorkspace === true;
+
+// Only permit ordinary unstaged modifications,
+// deletions, type changes and untracked files.
+const ordinaryChanges =
+    workspace.changes.length > 0 &&
+    workspace.changes.every(change =>
+        change.untracked ||
+        (
+            change.indexStatus === " " &&
+            ["M", "D", "T"].includes(
+                change.worktreeStatus
+            )
+        )
+    );
+
+            if (
+                !workspace.isClean &&
+                (!allowDirtyWorkspace || !ordinaryChanges)
+            )               {
+                blockers.push("WORKSPACE_DIRTY");
+                 }
 
         if (workspace.headCommit !== checkpoint.baseCommit) {
             blockers.push("BASE_COMMIT_CHANGED");
@@ -110,14 +135,15 @@ export class RecoveryService {
             checkpoint.snapshotCommit
         );
 
-        return {
-            checkpoint,
-            workspace,
-            comparison,
-            eligible: blockers.length === 0,
-            blockers,
-            requiresApproval: true,
-            generatedAt: new Date().toISOString()
-        };
+       return {
+    checkpoint,
+    workspace,
+    comparison,
+    eligible: blockers.length === 0,
+    blockers,
+    allowDirtyWorkspace,
+    requiresApproval: true,
+    generatedAt: new Date().toISOString()
+};
     }
 }

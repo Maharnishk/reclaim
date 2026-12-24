@@ -17,6 +17,9 @@ import type {
     RecoveryRecommendation
 } from "../types/recommendation.js";
 
+import type { RecoveryOptions } from
+    "../types/recovery.js";
+
 export class RecommendationService {
     private readonly tasks: TaskRepository;
     private readonly ranking: RankingService;
@@ -30,7 +33,10 @@ export class RecommendationService {
         this.context = new ContextService(db);
     }
 
-    recommend(taskId: string): RecoveryRecommendation {
+    recommend(
+    taskId: string,
+    options: RecoveryOptions = {}
+): RecoveryRecommendation {
         const task = this.tasks.findById(taskId);
 
         if (!task) {
@@ -90,7 +96,10 @@ export class RecommendationService {
             return result;
         }
 
-        const ranking = this.ranking.rankTask(taskId);
+        const ranking = this.ranking.rankTask(
+    taskId,
+    options
+);
 
         result.ranking = ranking;
 

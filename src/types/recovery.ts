@@ -17,4 +17,8 @@ export interface RecoveryPreview {
     blockers: RecoveryBlocker[];
     requiresApproval: true;
     generatedAt: string;
+    allowDirtyWorkspace: boolean;
+}
+export interface RecoveryOptions {
+    allowDirtyWorkspace?: boolean;
 }

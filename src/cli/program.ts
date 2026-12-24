@@ -52,6 +52,12 @@ import {
     formatRecoveryHandoff
 } from "../storage/handoff-service.js";
 
+import { createValidation } from
+    "../core/validation/validation.js";
+
+import { ValidationRepository } from
+    "../storage/repositories/validation-repository.js";
+
 export interface CliOptions {
     cwd?: string;
     writeOut?: (value: string) => void;
@@ -453,11 +459,21 @@ export function createProgram(
     program.command("recommend")
         .description("Generate a recovery recommendation")
         .argument("<task-id>")
-        .action((taskId: string) => {
+        .option(
+            "--allow-dirty",
+            "Allow isolated recovery with ordinary unstaged changes"
+        )
+        .action((
+            taskId: string,
+            args: { allowDirty?: boolean }
+        ) => {
             withDatabase(db => {
                 output(
                     new RecommendationService(db)
-                        .recommend(taskId)
+                        .recommend(taskId, {
+                            allowDirtyWorkspace:
+                                args.allowDirty === true
+                        })
                 );
             });
         });
@@ -479,12 +495,17 @@ export function createProgram(
             "--approve",
             "Explicitly approve restoration"
         )
+        .option(
+            "--allow-dirty",
+            "Allow isolated recovery with ordinary unstaged changes"
+        )
         .action((
             taskId: string,
             args: {
                 checkpoint: string;
                 output: string;
                 approve?: boolean;
+                allowDirty?: boolean;
             }
         ) => {
             if (args.approve !== true) {
@@ -496,7 +517,10 @@ export function createProgram(
             withDatabase((db, root) => {
                 const recommendation =
                     new RecommendationService(db)
-                        .recommend(taskId);
+                        .recommend(taskId, {
+                            allowDirtyWorkspace:
+                                args.allowDirty === true
+                        });
 
                 const selected =
                     recommendation.selectedCheckpoint;
@@ -557,11 +581,16 @@ export function createProgram(
             "--approve",
             "Approve recovery context generation"
         )
+        .option(
+            "--allow-dirty",
+            "Allow isolated recovery with ordinary unstaged changes"
+        )
         .action((
             taskId: string,
             args: {
                 restoration: string;
                 approve?: boolean;
+                allowDirty?: boolean;
             }
         ) => {
             if (args.approve !== true) {
@@ -593,13 +622,125 @@ export function createProgram(
                         .generate(
                             taskId,
                             restoration,
-                            true
+                            true,
+                            {
+                                allowDirtyWorkspace:
+                                    args.allowDirty === true
+                            }
                         );
 
                 write(
                     formatRecoveryHandoff(handoff) +
                     "\n"
                 );
+            });
+        });
+
+    // REPORTED VALIDATION EVIDENCE
+
+    program.command("record-validation")
+        .description("Record reported checkpoint validation evidence")
+        .argument("<task-id>")
+        .requiredOption("--checkpoint <id>", "Checkpoint identifier")
+        .requiredOption("--kind <kind>", "test, typecheck, build or lint")
+        .requiredOption("--status <status>", "passed, failed or error")
+        .requiredOption("--duration-ms <milliseconds>", "Validation duration")
+        .requiredOption("--summary <text>", "Validation summary")
+        .option("--passed-tests <count>", "Number of passing tests")
+        .option("--total-tests <count>", "Total number of tests")
+        .action((
+            taskId: string,
+            args: {
+                checkpoint: string;
+                kind: string;
+                status: string;
+                durationMs: string;
+                summary: string;
+                passedTests?: string;
+                totalTests?: string;
+            }
+        ) => {
+            const kind = args.kind;
+            const status = args.status;
+
+            if (
+                kind !== "test" &&
+                kind !== "typecheck" &&
+                kind !== "build" &&
+                kind !== "lint"
+            ) {
+                throw new Error("Invalid validation kind");
+            }
+
+            if (
+                status !== "passed" &&
+                status !== "failed" &&
+                status !== "error"
+            ) {
+                throw new Error("Invalid validation status");
+            }
+
+            function parseCount(value: string, field: string): number {
+                const number = Number(value);
+                if (
+                    !/^\d+$/.test(value) ||
+                    !Number.isSafeInteger(number) ||
+                    number < 0
+                ) {
+                    throw new Error(`Invalid ${field}`);
+                }
+                return number;
+            }
+
+            const durationMs = parseCount(args.durationMs, "duration");
+            const passedTests = args.passedTests === undefined
+                ? null
+                : parseCount(args.passedTests, "passed tests");
+            const totalTests = args.totalTests === undefined
+                ? null
+                : parseCount(args.totalTests, "total tests");
+
+            if (!args.summary.trim() || args.summary.length > 2000) {
+                throw new Error("Invalid validation summary");
+            }
+
+            withDatabase((db, root) => {
+                const task = new TaskRepository(db).findById(taskId);
+
+                if (!task) {
+                    throw new Error("Task not found");
+                }
+
+                if (relative(root, realpathSync(task.workspacePath)) !== "") {
+                    throw new Error("Task belongs to another workspace");
+                }
+
+                const checkpoint = new CheckpointRepository(db)
+                    .findById(args.checkpoint);
+
+                if (!checkpoint) {
+                    throw new Error("Checkpoint not found");
+                }
+
+                const session = new SessionRepository(db)
+                    .findById(checkpoint.sessionId);
+
+                if (!session || session.taskId !== taskId) {
+                    throw new Error("Checkpoint does not belong to task");
+                }
+
+                const validation = createValidation({
+                    checkpointId: checkpoint.id,
+                    kind,
+                    status,
+                    passedTests,
+                    totalTests,
+                    durationMs,
+                    summary: args.summary
+                });
+
+                new ValidationRepository(db).insert(validation);
+                output(validation);
             });
         });
 
