@@ -33,6 +33,88 @@ export class StateService {
         this.events = new EventRepository(db);
     }
 
+
+    retryRun(taskId: string, agent: string) {
+        return withTransaction(this.db, () => {
+            const task = this.tasks.findById(taskId);
+
+            if (!task) {
+                throw new Error("Task not found");
+            }
+
+            if (
+                task.status !== "failed" &&
+                task.status !== "interrupted"
+            ) {
+                throw new Error("Task is not eligible for retry");
+            }
+
+            const previousSessions =
+                this.sessions.findByTask(task.id);
+
+            const hasActiveExecution = previousSessions.some(
+                session =>
+                    session.status === "active" ||
+                    this.attempts
+                        .findBySession(session.id)
+                        .some(a => a.status === "running")
+            );
+
+            if (hasActiveExecution) {
+                throw new Error("Task already has an active execution");
+            }
+
+            const updatedTask = updateTaskStatus(
+                task, "running"
+            );
+
+            this.db.prepare(`
+                UPDATE tasks
+                SET status = ?, updated_at = ?
+                WHERE id = ?
+            `).run(
+                updatedTask.status,
+                updatedTask.updatedAt,
+                updatedTask.id
+            );
+
+            const session = createSession(task.id, agent);
+            this.sessions.insert(session);
+
+            const attempt = createAttempt(
+                session.id,
+                1,
+                task.description
+            );
+
+            this.attempts.insert(attempt);
+
+            this.events.append(
+                createEvent(
+                    session.id,
+                    null,
+                    "session.started",
+                    "Recovery session started"
+                )
+            );
+
+            this.events.append(
+                createEvent(
+                    session.id,
+                    attempt.id,
+                    "attempt.started",
+                    "New recovery attempt started"
+                )
+            );
+
+            return {
+                task: updatedTask,
+                session,
+                attempt
+            };
+        });
+    }
+
     startRun(
         title: string,
         description: string,
@@ -80,9 +162,52 @@ export class StateService {
         });
     }
 
+   
     failRun(
         sessionId: string,
         attemptId: string,
+        reason: string
+    ) {
+        return this.finishRun(
+            sessionId, attemptId, "failed", reason
+        );
+    }
+
+    completeRun(
+        sessionId: string,
+        attemptId: string
+    ) {
+        return this.finishRun(
+            sessionId, attemptId,
+            "succeeded", "Task completed"
+        );
+    }
+
+    interruptRun(
+        sessionId: string,
+        attemptId: string,
+        reason: string = "Execution interrupted"
+    ) {
+        return this.finishRun(
+            sessionId, attemptId, "interrupted", reason
+        );
+    }
+
+    cancelRun(
+        sessionId: string,
+        attemptId: string,
+        reason: string = "Cancelled by developer"
+    ) {
+        return this.finishRun(
+            sessionId, attemptId, "cancelled", reason
+        );
+    }
+
+    private finishRun(
+        sessionId: string,
+        attemptId: string,
+        outcome: "succeeded" | "failed" |
+                 "interrupted" | "cancelled",
         reason: string
     ) {
         return withTransaction(this.db, () => {
@@ -121,20 +246,21 @@ export class StateService {
                 throw new Error("Other active execution exists");
             }
 
-            const failedAttempt = updateAttemptStatus(
-                attempt,
-                "failed",
-                reason
+            const terminalStatus =
+                outcome === "succeeded"
+                    ? "completed"
+                    : outcome;
+
+            const updatedAttempt = updateAttemptStatus(
+                attempt, outcome, reason
             );
 
-            const failedSession = updateSessionStatus(
-                session,
-                "failed"
+            const updatedSession = updateSessionStatus(
+                session, terminalStatus
             );
 
-            const failedTask = updateTaskStatus(
-                task,
-                "failed"
+            const updatedTask = updateTaskStatus(
+                task, terminalStatus
             );
 
             this.db.prepare(`
@@ -142,10 +268,10 @@ export class StateService {
                 SET status = ?, ended_at = ?, failure_reason = ?
                 WHERE id = ?
             `).run(
-                failedAttempt.status,
-                failedAttempt.endedAt ?? null,
-                failedAttempt.failureReason ?? null,
-                failedAttempt.id
+                updatedAttempt.status,
+                updatedAttempt.endedAt ?? null,
+                updatedAttempt.failureReason ?? null,
+                updatedAttempt.id
             );
 
             this.db.prepare(`
@@ -153,9 +279,9 @@ export class StateService {
                 SET status = ?, ended_at = ?
                 WHERE id = ?
             `).run(
-                failedSession.status,
-                failedSession.endedAt ?? null,
-                failedSession.id
+                updatedSession.status,
+                updatedSession.endedAt ?? null,
+                updatedSession.id
             );
 
             this.db.prepare(`
@@ -163,18 +289,23 @@ export class StateService {
                 SET status = ?, updated_at = ?
                 WHERE id = ?
             `).run(
-                failedTask.status,
-                failedTask.updatedAt,
-                failedTask.id
+                updatedTask.status,
+                updatedTask.updatedAt,
+                updatedTask.id
             );
+
+            const severity =
+                outcome === "failed" ? "error" :
+                outcome === "succeeded" ? "info" :
+                "warning";
 
             this.events.append(
                 createEvent(
                     sessionId,
                     attemptId,
-                    "attempt.failed",
+                    `attempt.${outcome}` as const,
                     reason,
-                    "error"
+                    severity
                 )
             );
 
@@ -183,15 +314,15 @@ export class StateService {
                     sessionId,
                     null,
                     "session.ended",
-                    "Agent session failed",
-                    "error"
+                    `Agent session ${terminalStatus}`,
+                    severity
                 )
             );
 
             return {
-                task: failedTask,
-                session: failedSession,
-                attempt: failedAttempt
+                task: updatedTask,
+                session: updatedSession,
+                attempt: updatedAttempt
             };
         });
     }

@@ -1,4 +1,5 @@
 
+
 export type EventType =
     | "session.started"
     | "session.ended"
@@ -6,10 +7,12 @@ export type EventType =
     | "attempt.succeeded"
     | "attempt.failed"
     | "attempt.interrupted"
+    | "attempt.cancelled"
     | "file.modified"
     | "validation.completed"
     | "checkpoint.created"
     | "recovery.recommended";
+
 
 export type EventSeverity =
     | "info"
