@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -146,5 +146,39 @@ CREATE TABLE validations (
 
 CREATE INDEX idx_validations_checkpoint
     ON validations(checkpoint_id);
+`;
+
+
+export const MIGRATION_V4 = `
+    CREATE TABLE agent_event_receipts (
+        agent TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        external_session_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+
+        status TEXT NOT NULL CHECK (
+            status IN (
+                'processing',
+                'applied',
+                'uncertain'
+            )
+        ),
+
+        received_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+
+        PRIMARY KEY (agent, event_id)
+    ) STRICT;
+
+    CREATE INDEX idx_agent_receipts_session
+    ON agent_event_receipts(
+        agent,
+        external_session_id
+    );
+
+    CREATE UNIQUE INDEX idx_sessions_external_identity
+    ON sessions(agent, external_session_id)
+    WHERE external_session_id IS NOT NULL;
 `;
 

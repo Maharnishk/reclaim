@@ -7,7 +7,8 @@ import {
     SCHEMA,
     SCHEMA_VERSION,
     MIGRATION_V2,
-    MIGRATION_V3
+    MIGRATION_V3,
+    MIGRATION_V4
 } from "./schema.js";
 
 export function openDatabase(
@@ -63,6 +64,11 @@ export function openDatabase(
                 db.exec(MIGRATION_V3);
                 db.exec("PRAGMA user_version = 3;");
                  version = 3;
+            }
+            if (version === 3) {
+                    db.exec(MIGRATION_V4);
+                    db.exec("PRAGMA user_version = 4;");
+                    version = 4;
             }
             if (version !== SCHEMA_VERSION) {
                 throw new Error("Database migration incomplete");
