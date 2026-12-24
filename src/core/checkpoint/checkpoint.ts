@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Checkpoint } from "../../types/checkpoint.js";
 
 export function createCheckpoint(
-    input: Omit<Checkpoint, "id" | "createdAt">
+    input: Omit<Checkpoint, "id" | "createdAt">,
+    id: string = randomUUID()
 ): Checkpoint {
     const validHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
@@ -27,8 +28,8 @@ export function createCheckpoint(
     }
 
     return {
-        ...input,
-        id: randomUUID(),
-        createdAt: new Date().toISOString()
+    ...input,
+    id,
+    createdAt: new Date().toISOString()
     };
 }

@@ -14,6 +14,7 @@ import { runGit } from "./git.js";
 import { inspectWorkspace } from "./workspace.js";
 
 export interface Snapshot {
+    id: string;
     baseCommit: string;
     snapshotCommit: string;
     ref: string;
@@ -131,8 +132,8 @@ export function createSnapshot(
         }
 
         // Preserve the snapshot from garbage collection.
-        const ref =
-            `refs/reclaim/checkpoints/${randomUUID()}`;
+        const id = randomUUID();
+        const ref =`refs/reclaim/checkpoints/${id}`;
 
         git([
             "update-ref",
@@ -143,6 +144,7 @@ export function createSnapshot(
         ]);
 
         return {
+            id,
             baseCommit,
             snapshotCommit,
             ref
