@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -74,4 +74,25 @@ CREATE INDEX idx_events_session
 
 CREATE INDEX idx_events_attempt
     ON events(attempt_id, sequence);
+`;
+
+export const MIGRATION_V2 = `
+CREATE TABLE checkpoints (
+    id TEXT PRIMARY KEY NOT NULL,
+    session_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    base_commit TEXT NOT NULL,
+    snapshot_commit TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+
+    FOREIGN KEY (session_id, attempt_id)
+        REFERENCES attempts(session_id, id)
+) STRICT;
+
+CREATE INDEX idx_checkpoints_session
+    ON checkpoints(session_id);
+
+CREATE INDEX idx_checkpoints_attempt
+    ON checkpoints(attempt_id);
 `;

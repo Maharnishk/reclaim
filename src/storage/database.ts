@@ -2,7 +2,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { SCHEMA, SCHEMA_VERSION } from "./schema.js";
+
+import {
+    SCHEMA,
+    SCHEMA_VERSION,
+    MIGRATION_V2
+} from "./schema.js";
 
 export function openDatabase(
     databasePath: string = join(
@@ -27,25 +32,43 @@ export function openDatabase(
         db.exec("BEGIN IMMEDIATE;");
 
         try {
-            const version = Number(
+            let version = Number(
                 db.prepare("PRAGMA user_version")
                     .get()?.user_version
             );
 
-            if (version === 0) {
-                db.exec(SCHEMA);
-                db.exec(
-                    `PRAGMA user_version = ${SCHEMA_VERSION};`
-                );
-            } else if (version !== SCHEMA_VERSION) {
+            if (
+                !Number.isInteger(version) ||
+                version < 0 ||
+                version > SCHEMA_VERSION
+            ) {
                 throw new Error(
                     `Unsupported database version: ${version}`
                 );
             }
 
+            if (version === 0) {
+                db.exec(SCHEMA);
+                db.exec("PRAGMA user_version = 1;");
+                version = 1;
+            }
+
+            if (version === 1) {
+                db.exec(MIGRATION_V2);
+                db.exec("PRAGMA user_version = 2;");
+                version = 2;
+            }
+
+            if (version !== SCHEMA_VERSION) {
+                throw new Error("Database migration incomplete");
+            }
+
             db.exec("COMMIT;");
         } catch (error) {
-            db.exec("ROLLBACK;");
+            if (db.isTransaction) {
+                db.exec("ROLLBACK;");
+            }
+
             throw error;
         }
 

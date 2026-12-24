@@ -17,7 +17,8 @@ describe("Database Engine", () => {
                     "tasks",
                     "sessions",
                     "attempts",
-                    "events"
+                    "events",
+                    "checkpoints"
                 ])
             );
         } finally {
@@ -33,7 +34,7 @@ describe("Database Engine", () => {
                 "PRAGMA user_version"
             ).get();
 
-            expect(result?.user_version).toBe(1);
+            expect(result?.user_version).toBe(2);
         } finally {
             db.close();
         }
