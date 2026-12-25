@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { runGit } from "./git.js";
 import { inspectWorkspace } from "./workspace.js";
+import { assertGitEnvironment } from "../security/git-environment.js";
 
 export interface Snapshot {
     id: string;
@@ -23,21 +24,7 @@ export interface Snapshot {
 export function createSnapshot(
     workspacePath: string
 ): Snapshot {
-    // Reject explicit Git environment overrides.
-    for (const key of [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES"
-    ]) {
-        if (process.env[key] !== undefined) {
-            throw new Error(
-                `Unsupported Git environment override: ${key}`
-            );
-        }
-    }
+    assertGitEnvironment();
 
     const state = inspectWorkspace(workspacePath);
 
@@ -83,21 +70,12 @@ export function createSnapshot(
         const hooksPath = join(directory, "hooks");
         mkdirSync(hooksPath);
 
-        const env: NodeJS.ProcessEnv = {
-            ...process.env,
-            GIT_INDEX_FILE: join(directory, "index"),
-            GIT_AUTHOR_NAME: "RECLAIM",
-            GIT_AUTHOR_EMAIL: "reclaim@localhost",
-            GIT_COMMITTER_NAME: "RECLAIM",
-            GIT_COMMITTER_EMAIL: "reclaim@localhost"
-        };
-
         const git = (args: readonly string[]) =>
             runGit(root, [
                 "-c", `core.hooksPath=${hooksPath}`,
                 "-c", "core.splitIndex=false",
                 ...args
-            ], env);
+            ], { snapshotIndexPath: join(directory, "index") });
 
         // Populate the temporary index from HEAD.
         git([

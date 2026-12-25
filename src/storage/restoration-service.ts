@@ -1,5 +1,6 @@
 
 import type { DatabaseSync } from "node:sqlite";
+import { assertGitEnvironment } from "../core/security/git-environment.js";
 
 import {
     mkdtempSync,
@@ -48,20 +49,7 @@ export class RestorationService {
             throw new Error("Preview is not eligible");
         }
 
-        for (const key of [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES"
-        ]) {
-            if (process.env[key] !== undefined) {
-                throw new Error(
-                    `Unsupported Git environment override: ${key}`
-                );
-            }
-        }
+        assertGitEnvironment();
 
         // Revalidate the previously approved preview.
         const current = this.recovery.preview(

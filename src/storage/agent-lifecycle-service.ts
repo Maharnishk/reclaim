@@ -1,5 +1,6 @@
 
 import type { DatabaseSync } from "node:sqlite";
+import { assertGitEnvironment } from "../core/security/git-environment.js";
 
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative } from "node:path";
@@ -95,20 +96,7 @@ export class AgentLifecycleService {
     }
 
     private verifyRepository(): void {
-        for (const key of [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES"
-        ]) {
-            if (process.env[key] !== undefined) {
-                throw new Error(
-                    `Unsupported Git environment override: ${key}`
-                );
-            }
-        }
+        assertGitEnvironment();
 
         this.assertWorkspace(this.workspacePath);
 
