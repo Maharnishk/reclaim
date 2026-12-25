@@ -3,7 +3,6 @@ import { Command } from "commander";
 
 import {
     existsSync,
-    lstatSync,
     mkdirSync,
     realpathSync,
     readFileSync,
@@ -26,6 +25,11 @@ import { inspectWorkspace } from
 
 import { openDatabase } from
     "../storage/database.js";
+
+import { requireWorkspaceRoot } from
+    "../core/security/workspace-guard.js";
+import { validateRuntimePaths } from
+    "../core/security/runtime-path.js";
 
 import { TaskRepository } from
     "../storage/repositories/task-repository.js";
@@ -121,94 +125,7 @@ export function createProgram(
     }
 
     function workspaceRoot(): string {
-        for (const key of [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES"
-        ]) {
-            if (process.env[key] !== undefined) {
-                throw new Error(
-                    `Unsupported Git environment override: ${key}`
-                );
-            }
-        }
-
-        const root = realpathSync(cwd);
-        const workspace = inspectWorkspace(root);
-
-        if (
-            relative(
-                root,
-                realpathSync(workspace.root)
-            ) !== ""
-        ) {
-            throw new Error(
-                "Run RECLAIM from the Git repository root"
-            );
-        }
-
-        return root;
-    }
-
-    function assertLocalPath(
-        path: string,
-        directory: boolean
-    ): void {
-        if (!existsSync(path)) {
-            return;
-        }
-
-        const stat = lstatSync(path);
-
-        if (
-            stat.isSymbolicLink() ||
-            (
-                directory
-                    ? !stat.isDirectory()
-                    : !stat.isFile()
-            )
-        ) {
-            throw new Error(
-                "Invalid RECLAIM runtime path"
-            );
-        }
-    }
-
-    function assertRuntimeIgnored(
-        root: string
-    ): void {
-        const tracked = runGit(root, [
-            "ls-files", "--", ".reclaim"
-        ]).trim();
-
-        if (tracked) {
-            throw new Error(
-                "RECLAIM runtime files are tracked by Git"
-            );
-        }
-
-        for (const file of [
-            ".reclaim/reclaim.db",
-            ".reclaim/reclaim.db-wal",
-            ".reclaim/reclaim.db-shm",
-            ".reclaim/grok-config.json"
-        ]) {
-            try {
-                runGit(root, [
-                    "check-ignore",
-                    "--quiet",
-                    "--",
-                    file
-                ]);
-            } catch {
-                throw new Error(
-                    "Add .reclaim/ to .gitignore before initialization"
-                );
-            }
-        }
+        return requireWorkspaceRoot(cwd);
     }
 
     function withDatabase<T>(
@@ -219,12 +136,7 @@ export function createProgram(
     ): T {
         const root = workspaceRoot();
 
-        const runtime = join(root, ".reclaim");
-        const path = join(runtime, "reclaim.db");
-
-        assertRuntimeIgnored(root);
-        assertLocalPath(runtime, true);
-        assertLocalPath(path, false);
+        const { databasePath: path } = validateRuntimePaths(root);
 
         if (!existsSync(path)) {
             throw new Error(
@@ -281,26 +193,11 @@ export function createProgram(
 
             const root = workspaceRoot();
 
-            assertRuntimeIgnored(root);
+            const { runtime, databasePath, configPath } =
+                validateRuntimePaths(root);
 
-            const runtime = join(root, ".reclaim");
-
-            assertLocalPath(runtime, true);
-
-            mkdirSync(runtime, {
-                recursive: true
-            });
-
-            const databasePath = join(
-                runtime, "reclaim.db"
-            );
-
-            const configPath = join(
-                runtime, "grok-config.json"
-            );
-
-            assertLocalPath(databasePath, false);
-            assertLocalPath(configPath, false);
+            mkdirSync(runtime, { recursive: true });
+            validateRuntimePaths(root);
 
             const db = openDatabase(databasePath);
 

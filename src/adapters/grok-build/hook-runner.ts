@@ -1,6 +1,6 @@
 
-import { readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 import { openDatabase } from
     "../../storage/database.js";
@@ -9,6 +9,9 @@ import {
     GrokHookService,
     type GrokHookOptions
 } from "./hook-service.js";
+
+import { requireWorkspaceRoot } from "../../core/security/workspace-guard.js";
+import { validateRuntimePaths } from "../../core/security/runtime-path.js";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
 
@@ -106,14 +109,27 @@ async function main(): Promise<void> {
         );
     }
 
-    const config = loadConfig(configPath);
-    const input = await readHookInput();
+    if (!isAbsolute(configPath)) {
+        throw new Error("Configuration path must be absolute");
+    }
 
-    const databasePath = join(
-        config.workspacePath,
-        ".reclaim",
-        "reclaim.db"
-    );
+    // The hook uses the same project-local configuration as CLI init.
+    const requestedPath = resolve(configPath);
+    const root = requireWorkspaceRoot(dirname(dirname(requestedPath)));
+    const paths = validateRuntimePaths(root);
+    if (relative(paths.configPath, requestedPath) !== "") {
+        throw new Error("Expected project-local RECLAIM configuration");
+    }
+    if (!existsSync(paths.configPath) || !existsSync(paths.databasePath)) {
+        throw new Error("RECLAIM is not initialized");
+    }
+    const config = loadConfig(paths.configPath);
+    if (relative(root, realpathSync(config.workspacePath)) !== "") {
+        throw new Error("Configuration workspace mismatch");
+    }
+    config.workspacePath = root;
+    const input = await readHookInput();
+    const { databasePath } = validateRuntimePaths(root);
 
     const db = openDatabase(databasePath);
 
