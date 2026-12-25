@@ -50,6 +50,13 @@ export class ReconciliationService {
                     SELECT 1 FROM attempts a WHERE a.session_id = s.id AND a.status = 'running'
                 ) ORDER BY s.started_at, s.id
             `).all();
+            // Historical warnings are not proof of a still-unresolved operation.
+            const checkpointFailureHistory = this.db.prepare(`
+                SELECT e.id AS eventId, e.session_id AS sessionId,
+                       e.attempt_id AS attemptId, e.timestamp, e.message
+                FROM events e WHERE e.type = 'checkpoint.failed'
+                ORDER BY e.sequence DESC LIMIT 50
+            `).all();
             const rows = this.db.prepare(`
                 SELECT c.id AS checkpointId, c.snapshot_commit AS snapshotCommit,
                        t.workspace_path AS workspacePath
@@ -86,6 +93,7 @@ export class ReconciliationService {
                 lock: { path: lockPath, status: lockStatus },
                 unresolvedReceipts: receipts,
                 activeSessions,
+                checkpointFailureHistory,
                 checkpoints: {
                     localRecords: localRows.length,
                     otherWorkspaceRecords: rows.length - localRows.length,
@@ -96,6 +104,7 @@ export class ReconciliationService {
                     missingReferences.length > 0 || mismatchedReferences.length > 0 || unmatchedReferences.length > 0 || rows.length !== localRows.length,
                 limitations: [
                     "Active sessions and existing locks may belong to live processes.",
+                    "Checkpoint failure history shows up to 50 recent warnings; it does not establish unresolved state.",
                     "Unmatched references may belong to another linked worktree or database.",
                     "Git reference identity is compared; object integrity is not independently verified.",
                     "Git and database observations are not atomic; inspect while other operations are stopped."

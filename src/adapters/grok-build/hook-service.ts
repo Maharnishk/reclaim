@@ -298,12 +298,21 @@ export class GrokHookService {
             event.type === "run.finished" &&
             this.receiptStatus(event.eventId) === undefined
         ) {
-            checkpoint =
-                this.captureBeforeFinish(event);
+            try {
+                checkpoint = this.captureBeforeFinish(event);
+            } catch {
+                // Capture is best-effort. A failed or uncertain snapshot
+                // must not suppress a genuine session termination.
+                // Keep existing receipts and references for reconciliation.
+                checkpoint = "failed";
+            }
         }
 
-        const ingestion =
-            this.ingestion.ingest(event);
+        // Do not catch lifecycle failures here. Ingestion must preserve
+        // its unresolved receipt and report any termination failure.
+        const ingestion = this.ingestion.ingest(event, {
+            automaticCheckpointFailed: checkpoint === "failed"
+        });
 
         return {
             status: "handled" as const,

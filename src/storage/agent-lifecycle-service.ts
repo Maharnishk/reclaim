@@ -288,7 +288,9 @@ export class AgentLifecycleService {
             case "interrupted":
                 this.state.interruptRun(
                     session.id,
-                    attempt.id
+                    attempt.id,
+                    "Execution interrupted",
+                    options.automaticCheckpointFailed === true
                 );
                 break;
 

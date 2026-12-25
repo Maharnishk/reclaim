@@ -11,6 +11,7 @@ export type EventType =
     | "file.modified"
     | "validation.completed"
     | "checkpoint.created"
+    | "checkpoint.failed"
     | "recovery.recommended";
 
 

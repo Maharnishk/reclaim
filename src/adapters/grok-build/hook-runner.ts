@@ -153,8 +153,10 @@ async function main(): Promise<void> {
 
         if (
             result.status === "handled" &&
-            result.ingestion.status === "needs-review"
+            (result.ingestion.status === "needs-review" ||
+                result.checkpoint === "failed")
         ) {
+            console.error("RECLAIM hook requires review; run inspect-recovery.");
             process.exitCode = 1;
         }
 

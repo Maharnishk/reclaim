@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { runGit } from "../src/core/checkpoint/git.js";
+import { workspaceLockPath } from "../src/core/security/workspace-lock.js";
 import { openDatabase } from "../src/storage/database.js";
 
 const require = createRequire(import.meta.url);
@@ -128,4 +129,21 @@ describe("Hook runner security regression", () => {
         expect(counts()).toMatchObject({ tasks: 1, receipts: 2, checkpoints: 0, taskStatus: "interrupted" });
         expect(runGit(root, ["for-each-ref", "refs/reclaim/checkpoints"]).trim()).toBe("");
     }, 70000);
+    it("reports checkpoint failure while persisting session termination", () => {
+        initialize(true);
+        expect(hook(JSON.stringify(startEvent())).status).toBe(0);
+        writeFileSync(join(root, "feature.txt"), "updated\n");
+        const lock = workspaceLockPath(root);
+        mkdirSync(lock);
+        const result = hook(JSON.stringify({
+            ...startEvent(), hookEventName: "session_end", hook_event_name: "SessionEnd",
+            timestamp: "2026-12-25T00:01:00.000Z"
+        }));
+        expect(result.status).toBe(1);
+        expect(JSON.parse(result.stdout)).toMatchObject({ status: "processed", checkpoint: "failed" });
+        expect(result.stderr).toContain("requires review");
+        expect(counts()).toMatchObject({ tasks: 1, receipts: 3, checkpoints: 0, taskStatus: "interrupted" });
+        expect(existsSync(lock)).toBe(true);
+    }, 70000);
+
 });

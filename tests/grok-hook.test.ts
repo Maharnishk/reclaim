@@ -6,6 +6,8 @@ import {
 
 import {
     mkdtempSync,
+    mkdirSync,
+    existsSync,
     realpathSync,
     writeFileSync,
     rmSync
@@ -23,6 +25,9 @@ import { openDatabase } from
 
 import { GrokHookService } from
     "../src/adapters/grok-build/hook-service.js";
+
+import { workspaceLockPath } from "../src/core/security/workspace-lock.js";
+import { ReconciliationService } from "../src/storage/reconciliation-service.js";
 
 describe("Grok Automatic Checkpoint Integration", () => {
     let directory: string;
@@ -221,4 +226,55 @@ describe("Grok Automatic Checkpoint Integration", () => {
         expect(result.status).toBe("ignored");
         expect(checkpointCount()).toBe(0);
     });
+    it("records termination and one warning when checkpoint capture is blocked by a lock", () => {
+        const service = createService(true);
+        service.process(startEvent());
+        modifyFile();
+        const lock = workspaceLockPath(directory);
+        mkdirSync(lock);
+
+        expect(service.process(endEvent())).toMatchObject({
+            status: "handled", checkpoint: "failed",
+            ingestion: { status: "processed" }
+        });
+        expect(db.prepare("SELECT status FROM tasks").get()?.status).toBe("interrupted");
+        expect(db.prepare("SELECT status FROM sessions").get()?.status).toBe("interrupted");
+        expect(db.prepare("SELECT status FROM attempts").get()?.status).toBe("interrupted");
+        expect(checkpointCount()).toBe(0);
+        expect(existsSync(lock)).toBe(true);
+        expect(db.prepare("SELECT status FROM agent_event_receipts WHERE event_type = 'checkpoint.requested'").get()?.status).toBe("uncertain");
+        expect(service.process(endEvent())).toMatchObject({ ingestion: { status: "duplicate" } });
+        const report = new ReconciliationService(db).inspect(directory);
+        expect(report.checkpointFailureHistory).toHaveLength(1);
+        expect(report.activeSessions).toHaveLength(0);
+    });
+
+    it("preserves an orphan snapshot when checkpoint metadata persistence fails", () => {
+        const service = createService(true);
+        service.process(startEvent());
+        modifyFile();
+        // Inject a database failure only in this disposable fixture.
+        db.exec(`CREATE TRIGGER reject_fixture_checkpoint BEFORE INSERT ON checkpoints
+            BEGIN SELECT RAISE(ABORT, 'fixture checkpoint failure'); END;`);
+        expect(service.process(endEvent())).toMatchObject({ checkpoint: "failed", ingestion: { status: "processed" } });
+        const report = new ReconciliationService(db).inspect(directory);
+        expect(report.checkpoints.unmatchedReferences).toHaveLength(1);
+        expect(report.checkpointFailureHistory).toHaveLength(1);
+        expect(report.activeSessions).toHaveLength(0);
+        expect(checkpointCount()).toBe(0);
+    });
+
+    it("does not disguise a failed termination as successful", () => {
+        const service = createService(true);
+        service.process(startEvent());
+        modifyFile();
+        mkdirSync(workspaceLockPath(directory));
+        db.exec(`CREATE TRIGGER reject_fixture_finish BEFORE UPDATE OF status ON sessions
+            BEGIN SELECT RAISE(ABORT, 'fixture termination failure'); END;`);
+        expect(() => service.process(endEvent())).toThrow("fixture termination failure");
+        expect(db.prepare("SELECT status FROM tasks").get()?.status).toBe("running");
+        expect(db.prepare("SELECT status FROM agent_event_receipts WHERE event_type = 'run.finished'").get()?.status).toBe("uncertain");
+        expect(new ReconciliationService(db).inspect(directory).checkpointFailureHistory).toHaveLength(0);
+    });
+
 });

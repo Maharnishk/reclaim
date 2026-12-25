@@ -192,10 +192,12 @@ export class StateService {
     interruptRun(
         sessionId: string,
         attemptId: string,
-        reason: string = "Execution interrupted"
+        reason: string = "Execution interrupted",
+        automaticCheckpointFailed = false
     ) {
         return this.finishRun(
-            sessionId, attemptId, "interrupted", reason
+            sessionId, attemptId, "interrupted", reason,
+            automaticCheckpointFailed
         );
     }
 
@@ -214,7 +216,8 @@ export class StateService {
         attemptId: string,
         outcome: "succeeded" | "failed" |
                  "interrupted" | "cancelled",
-        reason: string
+        reason: string,
+        automaticCheckpointFailed = false
     ) {
         return withTransaction(this.db, () => {
             const session = this.sessions.findById(sessionId);
@@ -299,6 +302,19 @@ export class StateService {
                 updatedTask.updatedAt,
                 updatedTask.id
             );
+
+            // Persist the warning atomically with the termination state.
+            // Do not include raw Git errors, paths or hook payloads.
+            if (automaticCheckpointFailed) {
+                this.events.append(createEvent(
+                    sessionId,
+                    attemptId,
+                    "checkpoint.failed",
+                    "Automatic session-end checkpoint could not be confirmed; inspect recovery state",
+                    "warning",
+                    { trigger: "session-end", requiresReview: true }
+                ));
+            }
 
             const severity =
                 outcome === "failed" ? "error" :

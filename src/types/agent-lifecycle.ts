@@ -25,4 +25,6 @@ export type AgentLifecycleResult =
 
 export interface LifecycleOptions {
     approveCheckpoint?: boolean;
+    // Internal hook-runner observation, never read from raw agent input.
+    automaticCheckpointFailed?: boolean;
 }
