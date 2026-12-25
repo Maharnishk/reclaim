@@ -15,7 +15,8 @@ import {
     resolve
 } from "node:path";
 
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
+import { ReconciliationService } from "../storage/reconciliation-service.js";
 
 import { runGit } from
     "../core/checkpoint/git.js";
@@ -639,6 +640,23 @@ export function createProgram(
                 new ValidationRepository(db).insert(validation);
                 output(validation);
             });
+        });
+
+    // Read-only diagnostics: do not initialize or migrate the database.
+    program.command("inspect-recovery")
+        .description("Inspect unresolved locks, events and checkpoint references")
+        .action(() => {
+            const root = workspaceRoot();
+            const { databasePath } = validateRuntimePaths(root);
+            if (!existsSync(databasePath)) {
+                throw new Error("RECLAIM is not initialized. Run reclaim init.");
+            }
+            const db = new DatabaseSync(databasePath, { readOnly: true });
+            try {
+                output(new ReconciliationService(db).inspect(root));
+            } finally {
+                db.close();
+            }
         });
 
     return program;

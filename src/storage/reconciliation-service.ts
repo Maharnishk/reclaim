@@ -1,0 +1,109 @@
+import type { DatabaseSync } from "node:sqlite";
+import { lstatSync } from "node:fs";
+import { isAbsolute, relative } from "node:path";
+import { runGit } from "../core/checkpoint/git.js";
+import { requireWorkspaceRoot } from "../core/security/workspace-guard.js";
+import { workspaceLockPath } from "../core/security/workspace-lock.js";
+import { SCHEMA_VERSION } from "./schema.js";
+
+const PREFIX = "refs/reclaim/checkpoints/";
+
+// Inspection is advisory: Git and SQLite cannot share an atomic read snapshot.
+// Never remove a lock, replay an event or infer that an active session is dead.
+export class ReconciliationService {
+    constructor(private readonly db: DatabaseSync) {}
+
+    inspect(workspacePath: string) {
+        const root = requireWorkspaceRoot(workspacePath);
+        const lockPath = workspaceLockPath(root);
+        let lockStatus: "absent" | "present" | "unexpected-path" = "absent";
+        try {
+            const stat = lstatSync(lockPath);
+            lockStatus = stat.isDirectory() && !stat.isSymbolicLink()
+                ? "present" : "unexpected-path";
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+
+        if (this.db.isTransaction) {
+            throw new Error("Reconciliation inspection requires its own read transaction");
+        }
+        this.db.exec("BEGIN;");
+        try {
+            const version = Number(this.db.prepare("PRAGMA user_version").get()?.user_version);
+            if (version !== SCHEMA_VERSION) {
+                throw new Error(`Reconciliation requires schema V${SCHEMA_VERSION}; found V${version}`);
+            }
+            const receipts = this.db.prepare(`
+                SELECT agent, event_id AS eventId, external_session_id AS externalSessionId,
+                       event_type AS eventType, status, received_at AS receivedAt, updated_at AS updatedAt
+                FROM agent_event_receipts WHERE status IN ('processing', 'uncertain')
+                ORDER BY received_at, agent, event_id
+            `).all();
+            const activeSessions = this.db.prepare(`
+                SELECT s.id AS sessionId, s.task_id AS taskId, s.agent,
+                       s.status AS sessionStatus, t.status AS taskStatus,
+                       s.started_at AS startedAt,
+                       (SELECT COUNT(*) FROM attempts a WHERE a.session_id = s.id AND a.status = 'running') AS runningAttempts
+                FROM sessions s JOIN tasks t ON t.id = s.task_id
+                WHERE s.status = 'active' OR EXISTS (
+                    SELECT 1 FROM attempts a WHERE a.session_id = s.id AND a.status = 'running'
+                ) ORDER BY s.started_at, s.id
+            `).all();
+            const rows = this.db.prepare(`
+                SELECT c.id AS checkpointId, c.snapshot_commit AS snapshotCommit,
+                       t.workspace_path AS workspacePath
+                FROM checkpoints c JOIN sessions s ON s.id = c.session_id
+                JOIN tasks t ON t.id = s.task_id ORDER BY c.id
+            `).all();
+            const localRows = rows.filter(row => typeof row.workspacePath === "string" &&
+                isAbsolute(row.workspacePath) && relative(root, row.workspacePath) === "");
+
+            const refs = new Map<string, string>();
+            const listing = runGit(root, ["for-each-ref", "--format=%(refname)%09%(objectname)", PREFIX]);
+            for (const line of listing.split(/\r?\n/).filter(Boolean)) {
+                const [ref, hash] = line.split("\t");
+                if (!ref || !ref.startsWith(PREFIX) || !hash || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(hash)) {
+                    throw new Error("Unexpected checkpoint reference listing");
+                }
+                refs.set(ref, hash);
+            }
+            const expected = new Set(localRows.map(row => PREFIX + String(row.checkpointId)));
+            const missingReferences: { checkpointId: string; expectedCommit: string }[] = [];
+            const mismatchedReferences: { checkpointId: string; expectedCommit: string; actualCommit: string }[] = [];
+            for (const row of localRows) {
+                const checkpointId = String(row.checkpointId);
+                const expectedCommit = String(row.snapshotCommit);
+                const actualCommit = refs.get(PREFIX + checkpointId);
+                if (actualCommit === undefined) missingReferences.push({ checkpointId, expectedCommit });
+                else if (actualCommit !== expectedCommit) mismatchedReferences.push({ checkpointId, expectedCommit, actualCommit });
+            }
+            const unmatchedReferences = [...refs].filter(([ref]) => !expected.has(ref))
+                .map(([ref, commit]) => ({ ref, commit }));
+            return {
+                schemaVersion: 1 as const,
+                workspace: root,
+                lock: { path: lockPath, status: lockStatus },
+                unresolvedReceipts: receipts,
+                activeSessions,
+                checkpoints: {
+                    localRecords: localRows.length,
+                    otherWorkspaceRecords: rows.length - localRows.length,
+                    repositoryReferences: refs.size,
+                    missingReferences, mismatchedReferences, unmatchedReferences
+                },
+                requiresReview: lockStatus !== "absent" || receipts.length > 0 || activeSessions.length > 0 ||
+                    missingReferences.length > 0 || mismatchedReferences.length > 0 || unmatchedReferences.length > 0 || rows.length !== localRows.length,
+                limitations: [
+                    "Active sessions and existing locks may belong to live processes.",
+                    "Unmatched references may belong to another linked worktree or database.",
+                    "Git reference identity is compared; object integrity is not independently verified.",
+                    "Git and database observations are not atomic; inspect while other operations are stopped."
+                ],
+                generatedAt: new Date().toISOString()
+            };
+        } finally {
+            this.db.exec("ROLLBACK;");
+        }
+    }
+}
