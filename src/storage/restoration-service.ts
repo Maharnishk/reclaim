@@ -1,5 +1,6 @@
 
 import type { DatabaseSync } from "node:sqlite";
+import { withWorkspaceLock } from "../core/security/workspace-lock.js";
 import { assertGitEnvironment } from "../core/security/git-environment.js";
 
 import {
@@ -51,100 +52,102 @@ export class RestorationService {
 
         assertGitEnvironment();
 
-        // Revalidate the previously approved preview.
-        const current = this.recovery.preview(
-    approvedPreview.checkpoint.id,
-    {
-        allowDirtyWorkspace:
-            approvedPreview.allowDirtyWorkspace === true
-    }
-);
-
-        if (!current.eligible) {
-            throw new Error(
-                `Recovery blocked: ${current.blockers.join(", ")}`
+        return withWorkspaceLock(approvedPreview.workspace.root, () => {
+            // Revalidate the previously approved preview.
+            const current = this.recovery.preview(
+                approvedPreview.checkpoint.id,
+                {
+                    allowDirtyWorkspace:
+                        approvedPreview.allowDirtyWorkspace === true
+                }
             );
-        }
 
-        if (
-            current.checkpoint.snapshotCommit !==
-                approvedPreview.checkpoint.snapshotCommit ||
-            current.workspace.headCommit !==
-                approvedPreview.workspace.headCommit ||
-            current.workspace.root !==
-                approvedPreview.workspace.root ||
-            current.workspace.branch !==
-                approvedPreview.workspace.branch
-        ) {
-            throw new Error("Recovery preview is stale");
-        }
-
-        const root = realpathSync(current.workspace.root);
-        const parent = realpathSync(outputParent);
-
-        // Recovery must happen outside the original workspace.
-        const relativePath = relative(root, parent);
-
-        if (
-            relativePath === "" ||
-            (
-                !isAbsolute(relativePath) &&
-                relativePath !== ".." &&
-                !relativePath.startsWith(`..${sep}`)
-            )
-        ) {
-            throw new Error(
-                "Recovery destination must be outside the original workspace"
-            );
-        }
-
-        const directory = mkdtempSync(
-            join(parent, "reclaim-recovery-")
-        );
-
-        const recoveryWorkspace = join(
-            directory, "workspace"
-        );
-
-        const hooksPath = join(directory, "hooks");
-        mkdirSync(hooksPath);
-
-        try {
-            runGit(root, [
-                "-c", `core.hooksPath=${hooksPath}`,
-                "worktree",
-                "add",
-                "--detach",
-                recoveryWorkspace,
-                current.checkpoint.snapshotCommit
-            ]);
-
-            const restoredCommit = runGit(
-                recoveryWorkspace,
-                ["rev-parse", "--verify", "HEAD"]
-            ).trim();
-
-            if (
-                restoredCommit !==
-                current.checkpoint.snapshotCommit
-            ) {
+            if (!current.eligible) {
                 throw new Error(
-                    "Restored commit verification failed"
+                    `Recovery blocked: ${current.blockers.join(", ")}`
                 );
             }
 
-            return {
-                checkpointId: current.checkpoint.id,
-                snapshotCommit: restoredCommit,
-                originalWorkspace: root,
-                recoveryWorkspace,
-                restoredAt: new Date().toISOString()
-            };
-        } catch (error) {
-            throw new Error(
-                `Restoration failed. Inspect recovery directory: ${directory}`,
-                { cause: error }
+            if (
+                current.checkpoint.snapshotCommit !==
+                    approvedPreview.checkpoint.snapshotCommit ||
+                current.workspace.headCommit !==
+                    approvedPreview.workspace.headCommit ||
+                current.workspace.root !==
+                    approvedPreview.workspace.root ||
+                current.workspace.branch !==
+                    approvedPreview.workspace.branch
+            ) {
+                throw new Error("Recovery preview is stale");
+            }
+
+            const root = realpathSync(current.workspace.root);
+            const parent = realpathSync(outputParent);
+
+            // Recovery must happen outside the original workspace.
+            const relativePath = relative(root, parent);
+
+            if (
+                relativePath === "" ||
+                (
+                    !isAbsolute(relativePath) &&
+                    relativePath !== ".." &&
+                    !relativePath.startsWith(`..${sep}`)
+                )
+            ) {
+                throw new Error(
+                    "Recovery destination must be outside the original workspace"
+                );
+            }
+
+            const directory = mkdtempSync(
+                join(parent, "reclaim-recovery-")
             );
-        }
+
+            const recoveryWorkspace = join(
+                directory, "workspace"
+            );
+
+            const hooksPath = join(directory, "hooks");
+            mkdirSync(hooksPath);
+
+            try {
+                runGit(root, [
+                    "-c", `core.hooksPath=${hooksPath}`,
+                    "worktree",
+                    "add",
+                    "--detach",
+                    recoveryWorkspace,
+                    current.checkpoint.snapshotCommit
+                ]);
+
+                const restoredCommit = runGit(
+                    recoveryWorkspace,
+                    ["rev-parse", "--verify", "HEAD"]
+                ).trim();
+
+                if (
+                    restoredCommit !==
+                    current.checkpoint.snapshotCommit
+                ) {
+                    throw new Error(
+                        "Restored commit verification failed"
+                    );
+                }
+
+                return {
+                    checkpointId: current.checkpoint.id,
+                    snapshotCommit: restoredCommit,
+                    originalWorkspace: root,
+                    recoveryWorkspace,
+                    restoredAt: new Date().toISOString()
+                };
+            } catch (error) {
+                throw new Error(
+                    `Restoration failed. Inspect recovery directory: ${directory}`,
+                    { cause: error }
+                );
+            }
+        });
     }
 }

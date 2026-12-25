@@ -1,7 +1,7 @@
-
 import type { DatabaseSync } from "node:sqlite";
 import { isAbsolute } from "node:path";
 
+import { withWorkspaceLock } from "../core/security/workspace-lock.js";
 import { createSnapshot } from "../core/checkpoint/snapshot.js";
 import { createCheckpoint } from "../core/checkpoint/checkpoint.js";
 import { createEvent } from "../core/event/event.js";
@@ -84,55 +84,62 @@ export class CheckpointService {
             );
         }
 
-        const snapshot = createSnapshot(task.workspacePath);
+        return withWorkspaceLock(task.workspacePath, () => {
+            const lockedRun = this.getActiveRun(sessionId, attemptId);
+            if (lockedRun.task.workspacePath !== task.workspacePath) {
+                throw new Error("Workspace changed before capture");
+            }
 
-        try {
-            return withTransaction(this.db, () => {
-                const current = this.getActiveRun(
-                    sessionId, attemptId
-                );
+            const snapshot = createSnapshot(task.workspacePath);
 
-                if (
-                    current.task.workspacePath !==
-                    task.workspacePath
-                ) {
-                    throw new Error(
-                        "Workspace changed during capture"
+            try {
+                return withTransaction(this.db, () => {
+                    const current = this.getActiveRun(
+                        sessionId, attemptId
                     );
-                }
 
-                const checkpoint = createCheckpoint({
-                    sessionId,
-                    attemptId,
-                    label: label.trim(),
-                    baseCommit: snapshot.baseCommit,
-                    snapshotCommit: snapshot.snapshotCommit
-                }, snapshot.id);
+                    if (
+                        current.task.workspacePath !==
+                        task.workspacePath
+                    ) {
+                        throw new Error(
+                            "Workspace changed during capture"
+                        );
+                    }
 
-                this.checkpoints.insert(checkpoint);
-
-                this.events.append(
-                    createEvent(
+                    const checkpoint = createCheckpoint({
                         sessionId,
                         attemptId,
-                        "checkpoint.created",
-                        "Workspace checkpoint captured",
-                        "info",
-                        {
-                            checkpointId: checkpoint.id,
-                            snapshotCommit: checkpoint.snapshotCommit,
-                            ref: snapshot.ref
-                        }
-                    )
-                );
+                        label: label.trim(),
+                        baseCommit: snapshot.baseCommit,
+                        snapshotCommit: snapshot.snapshotCommit
+                    }, snapshot.id);
 
-                return checkpoint;
-            });
-        } catch (error) {
-            throw new Error(
-                `Checkpoint persistence failed. Snapshot retained at ${snapshot.ref}`,
-                { cause: error }
-            );
-        }
+                    this.checkpoints.insert(checkpoint);
+
+                    this.events.append(
+                        createEvent(
+                            sessionId,
+                            attemptId,
+                            "checkpoint.created",
+                            "Workspace checkpoint captured",
+                            "info",
+                            {
+                                checkpointId: checkpoint.id,
+                                snapshotCommit: checkpoint.snapshotCommit,
+                                ref: snapshot.ref
+                            }
+                        )
+                    );
+
+                    return checkpoint;
+                });
+            } catch (error) {
+                throw new Error(
+                    `Checkpoint persistence failed. Snapshot retained at ${snapshot.ref}`,
+                    { cause: error }
+                );
+            }
+        });
     }
 }
