@@ -6,7 +6,7 @@ RECLAIM preserves meaningful development progress across failed or interrupted A
 
 ## Status
 
-- **Package Version:** `0.3.0-alpha` (existing Git tag `v0.4.0-alpha`; proposed alpha RC version noted in `PHASE-5-FINAL-REPORT.md`)
+- **Package Version:** `0.5.0-alpha.0` (prepared on `phase-5-completion`; no Git tag created yet)
 - **SQLite Schema:** V7 (`node:sqlite` `DatabaseSync`)
 - **Verified Environment:** Windows 11, Node.js `v22.19.0`, npm `11.21.1`, Git `2.51.0.windows.1` (Linux/macOS CI matrix configured, pending remote CI verification)
 
@@ -42,7 +42,7 @@ Run tests (use the built-in script settings; avoid duplicating worker/timeout fl
 npm test
 ```
 
-> **Note:** On shells that set ambient `GIT_EDITOR` or `GIT_PAGER` (common in some IDE terminals), `assertGitEnvironment` rejects them. Unset those variables before running tests or CLI commands.
+> **Note:** Ambient `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_EDITOR`, and `GIT_PAGER` variables are safely stripped from child Git processes. Other inherited `GIT_*` overrides (such as `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT`) remain strictly rejected.
 
 Run reproducible benchmarks:
 
@@ -87,4 +87,4 @@ node dist/cli/index.js recover <task-id> --checkpoint <cp-id> --output <parent-d
 
 ## License
 
-`package.json` currently lists `ISC` from initial scaffolding, while public license selection has not yet been formally approved by the repository owner. Treat licensing as an open release decision prior to public distribution.
+Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Maharnish.

@@ -2,9 +2,13 @@
 
 All notable changes to RECLAIM are documented in this file.
 
-## Unreleased (Phase 5 Completion — on `phase-5-completion`)
+## 0.5.0-alpha.0 (Phase 5.10 — Release Candidate on `phase-5-completion`)
 
 ### Added
+- **Phase 5.10 — Final Release Readiness:**
+  - Safe case-insensitive stripping of ambient `GIT_EDITOR` and `GIT_PAGER` in `src/core/security/git-environment.ts` with regression tests in `tests/git-environment.test.ts`.
+  - Apache License 2.0 (`LICENSE`), updated `package.json` license metadata and `files` allowlist.
+  - Aligned package, lockfile, CLI, README, and CHANGELOG version to `0.5.0-alpha.0` (no Git tag created yet).
 - **Phase 5.5C — Explainable Evidence-Based Recommendations:**
   - New `src/core/recovery/recommendation-explain.ts` module providing qualitative evidence confidence (`none`, `low`, `moderate`, `reported-strong`), observed-vs-inferred separation, stale timestamp detection, contradictory signal detection, explicit rejection reasons, deterministic tie-break explanations, and text formatting.
   - Additive `explanation` on `RecoveryRecommendation`, `rejectionReasons` and `evidenceSignals` on `RankedCheckpoint`.

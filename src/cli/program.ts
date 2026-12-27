@@ -172,7 +172,7 @@ export function createProgram(
         .description(
             "Local-first recovery engine for AI coding agents"
         )
-        .version("0.3.0-alpha")
+        .version("0.5.0-alpha.0")
         .exitOverride()
         .configureOutput({
             writeOut: write

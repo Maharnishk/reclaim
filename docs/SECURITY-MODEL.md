@@ -6,7 +6,7 @@ RECLAIM operates as a **local-first, trusted-repository recovery tool** with exp
 
 ## Implemented Safeguards
 
-- **Git environment hardening** (`src/core/security/git-environment.ts`): Strips `GIT_ASKPASS` and `GIT_TERMINAL_PROMPT`, forces `GIT_TERMINAL_PROMPT=0`, and rejects other inherited `GIT_*` overrides (such as `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT`, `GIT_EDITOR`, `GIT_PAGER`).
+- **Git environment hardening** (`src/core/security/git-environment.ts`): Strips `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GIT_EDITOR`, and `GIT_PAGER` case-insensitively (never executing inherited editor/pager commands), forces `GIT_TERMINAL_PROMPT=0`, and rejects other inherited `GIT_*` overrides (such as `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT`).
 - **No shell interpolation:** All Git invocations use `execFileSync` / `spawnSync` with `shell: false`, `windowsHide: true`, `--no-optional-locks`, and `-c core.fsmonitor=false`.
 - **Runtime path validation** (`src/core/security/runtime-path.ts`): Requires `.reclaim/` to be ignored in `.gitignore` before initialization/database access and rejects symlinked runtime paths.
 - **Cooperative repository locking** (`src/core/security/workspace-lock.ts`): Serializes RECLAIM checkpoint, restoration, retention, and repair operations across linked worktrees using an atomic lock directory.
