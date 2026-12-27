@@ -18,6 +18,8 @@ import { evaluateCheckpointPolicy } from
 import { inspectWorkspace } from
     "../../core/checkpoint/workspace.js";
 
+import { validateNewFileSelection } from "../../core/checkpoint/new-files.js";
+
 import { runGit } from
     "../../core/checkpoint/git.js";
 
@@ -34,6 +36,7 @@ export interface GrokHookOptions
     extends GrokBuildAdapterOptions {
 
     autoCheckpoint?: boolean;
+    autoIncludeNewFiles?: readonly string[];
     minimumIntervalMs?: number;
 }
 
@@ -44,6 +47,7 @@ export class GrokHookService {
 
     private readonly workspacePath: string;
     private readonly autoCheckpoint: boolean;
+    private readonly autoIncludeNewFiles: string[];
     private readonly minimumIntervalMs: number;
 
     constructor(
@@ -56,6 +60,8 @@ export class GrokHookService {
 
         this.autoCheckpoint =
             options.autoCheckpoint === true;
+
+        this.autoIncludeNewFiles = validateNewFileSelection(options.autoIncludeNewFiles === undefined ? [] : options.autoIncludeNewFiles);
 
         this.minimumIntervalMs =
             options.minimumIntervalMs ?? 60000;
@@ -114,7 +120,7 @@ export class GrokHookService {
         );
 
         if (receipt === "applied") {
-            return "already-captured";
+            return "already-processed";
         }
 
         if (receipt !== undefined) {
@@ -204,18 +210,12 @@ export class GrokHookService {
             previous?.snapshotCommit ??
             workspace.headCommit;
 
-        // Restrict automatic capture decisions to files
-        // tracked by HEAD, matching our snapshot coverage.
-        const trackedFiles = new Set(
-            runGit(this.workspacePath, [
-                "ls-tree",
-                "-r",
-                "--name-only",
-                "-z",
-                workspace.headCommit
-            ]).split("\0").filter(Boolean)
-        );
-
+        // Tracked differences are a cheap preflight; explicitly selected
+        // untracked files are not necessarily shown by git diff.
+        // The snapshot engine compares the actual candidate tree under lock.
+        const trackedFiles = new Set(runGit(this.workspacePath, [
+            "ls-tree", "-r", "--name-only", "-z", workspace.headCommit
+        ]).split("\0").filter(Boolean));
         const changedFiles = runGit(
             this.workspacePath,
             [
@@ -234,9 +234,7 @@ export class GrokHookService {
             enabled: this.autoCheckpoint,
             active: true,
 
-            hasChanges: changedFiles.some(
-                path => trackedFiles.has(path)
-            ),
+            hasChanges: changedFiles.some(path => trackedFiles.has(path)) || this.autoIncludeNewFiles.length > 0,
 
             hasStagedChanges,
 
@@ -264,7 +262,12 @@ export class GrokHookService {
             type: "checkpoint.requested",
             label: "Automatic session-end checkpoint"
         }, {
-            approveCheckpoint: true
+            approveCheckpoint: true,
+            automaticCapture: {
+                includeNewFiles: this.autoIncludeNewFiles,
+                comparisonCommit: reference,
+                expectedBaseCommit: workspace.headCommit
+            }
         });
 
         if (result.status === "needs-review") {
@@ -273,9 +276,8 @@ export class GrokHookService {
             );
         }
 
-        return result.status === "duplicate"
-            ? "already-captured"
-            : "captured";
+        if (result.status === "duplicate") return "already-processed";
+        return result.result.status === "checkpoint-unchanged" ? "no-changes" : "captured";
     }
 
     process(input: unknown) {

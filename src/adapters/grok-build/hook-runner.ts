@@ -13,6 +13,8 @@ import {
 import { requireWorkspaceRoot } from "../../core/security/workspace-guard.js";
 import { validateRuntimePaths } from "../../core/security/runtime-path.js";
 
+import { validateNewFileSelection } from "../../core/checkpoint/new-files.js";
+
 const MAX_INPUT_BYTES = 1024 * 1024;
 
 async function readHookInput(): Promise<unknown> {
@@ -96,7 +98,10 @@ function loadConfig(
         autoCheckpoint:
             data.autoCheckpoint === true,
 
-        minimumIntervalMs
+        minimumIntervalMs,
+        autoIncludeNewFiles: validateNewFileSelection(
+            data.autoIncludeNewFiles === undefined ? [] : data.autoIncludeNewFiles
+        )
     };
 }
 

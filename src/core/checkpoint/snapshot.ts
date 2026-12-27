@@ -15,6 +15,8 @@ import { inspectWorkspace } from "./workspace.js";
 import { assertGitEnvironment } from "../security/git-environment.js";
 
 import { validateNewFiles, verifyNewFileEntries } from "./new-files.js";
+import { verifyCaptureProtection } from "./capture-protection.js";
+import { createCaptureManifest, type CaptureManifest } from "./capture-manifest.js";
 
 export interface SnapshotOptions {
     includeNewFiles?: readonly string[];
@@ -26,18 +28,47 @@ export interface Snapshot {
     snapshotCommit: string;
     ref: string;
     includedNewFiles: string[];
+    manifest: CaptureManifest;
 }
 
 export function createSnapshot(
     workspacePath: string,
     options: SnapshotOptions = {}
 ): Snapshot {
+    const result = buildSnapshot(workspacePath, options);
+    if (!result) throw new Error("Unexpected skipped manual snapshot");
+    return result;
+}
+
+export function createChangedSnapshot(
+    workspacePath: string,
+    options: SnapshotOptions,
+    comparisonCommit: string,
+    expectedBaseCommit: string
+): Snapshot | null {
+    return buildSnapshot(workspacePath, options, { comparisonCommit, expectedBaseCommit });
+}
+
+function buildSnapshot(
+    workspacePath: string,
+    options: SnapshotOptions,
+    comparison?: { comparisonCommit: string; expectedBaseCommit: string }
+): Snapshot | null {
     assertGitEnvironment();
 
     const state = inspectWorkspace(workspacePath);
 
     const root = state.root;
     const baseCommit = state.headCommit;
+    if (comparison && (comparison.expectedBaseCommit !== baseCommit ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(comparison.comparisonCommit) ||
+        comparison.comparisonCommit.length !== baseCommit.length)) {
+        throw new Error("Snapshot comparison identity changed or invalid");
+    }
+
+    if (comparison && state.changes.some(change => !change.untracked && change.indexStatus !== " ")) {
+        throw new Error("Staged changes appeared before automatic capture");
+    }
 
     // Do not snapshot unresolved merge conflicts.
     const conflicts = runGit(root, [
@@ -107,6 +138,18 @@ export function createSnapshot(
         // Generate a tree object.
         const tree = git(["write-tree"]).trim();
 
+        // Compare the exact candidate tree including modes and selected new files.
+        // A skipped capture publishes neither a commit nor a checkpoint reference.
+        if (comparison) {
+            const previousTree = git(["rev-parse", "--verify", `${comparison.comparisonCommit}^{tree}`]).trim();
+            if (git(["rev-parse", "--verify", "HEAD"]).trim() !== baseCommit) {
+                throw new Error("HEAD changed during snapshot creation");
+            }
+            if (tree === previousTree) return null;
+        }
+        const protection = verifyCaptureProtection(root, baseCommit, tree, git);
+        const manifest = { ...createCaptureManifest(baseCommit, tree, includedNewFiles, git), protection };
+
         // Create an independent snapshot commit.
         const snapshotCommit = git([
             "commit-tree",
@@ -143,7 +186,8 @@ export function createSnapshot(
             baseCommit,
             snapshotCommit,
             ref,
-            includedNewFiles
+            includedNewFiles,
+            manifest
         };
     } finally {
         rmSync(directory, {

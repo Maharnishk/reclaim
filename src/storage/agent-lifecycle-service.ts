@@ -254,12 +254,17 @@ export class AgentLifecycleService {
 
             this.verifyRepository();
 
-            const checkpoint =
-                this.checkpoints.capture(
-                    session.id,
-                    attempt.id,
-                    event.label
-                );
+            const capture = options.automaticCapture;
+            const checkpoint = capture
+                ? this.checkpoints.captureIfChanged(
+                    session.id, attempt.id, event.label,
+                    { includeNewFiles: capture.includeNewFiles },
+                    capture.comparisonCommit, capture.expectedBaseCommit
+                )
+                : this.checkpoints.capture(session.id, attempt.id, event.label);
+            if (!checkpoint) {
+                return { ...identifiers, status: "checkpoint-unchanged" };
+            }
 
             return {
                 ...identifiers,

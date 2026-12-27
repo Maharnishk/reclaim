@@ -18,6 +18,9 @@ export type AgentLifecycleResult =
             checkpointId: string;
         }
         | {
+            status: "checkpoint-unchanged";
+        }
+        | {
             status: "finished";
             outcome: AgentRunFinished["outcome"];
         }
@@ -25,6 +28,12 @@ export type AgentLifecycleResult =
 
 export interface LifecycleOptions {
     approveCheckpoint?: boolean;
+    // Trusted local policy, never populated from raw agent payloads.
+    automaticCapture?: {
+        includeNewFiles: readonly string[];
+        comparisonCommit: string;
+        expectedBaseCommit: string;
+    };
     // Internal hook-runner observation, never read from raw agent input.
     automaticCheckpointFailed?: boolean;
 }

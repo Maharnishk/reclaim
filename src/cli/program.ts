@@ -19,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { acknowledgeReceipt } from "../storage/receipt-review.js";
 import { releaseAbandonedLock } from "../core/security/lock-recovery.js";
 import { ReconciliationService } from "../storage/reconciliation-service.js";
+import { EventRepository } from "../storage/repositories/event-repository.js";
 import { CheckpointService } from "../storage/checkpoint-service.js";
 import { CheckpointRepairService } from "../storage/checkpoint-repair.js";
 
@@ -215,6 +216,7 @@ export function createProgram(
                             title: args.title,
                             description: args.description,
                             autoCheckpoint: false,
+                            autoIncludeNewFiles: [],
                             minimumIntervalMs: 60000
                         }, null, 2) + "\n",
                         {
@@ -750,6 +752,37 @@ export function createProgram(
                 output(new CheckpointService(db).capture(args.session, args.attempt, args.label, {
                     includeNewFiles: args.includeNew ?? []
                 }));
+            });
+        });
+
+    program.command("checkpoint-manifest")
+        .description("Show recorded checkpoint coverage and changed paths")
+        .argument("<task-id>")
+        .requiredOption("--checkpoint <id>", "Checkpoint identifier")
+        .action((taskId: string, args: { checkpoint: string }) => {
+            withDatabase((db, root) => {
+                const task = new TaskRepository(db).findById(taskId);
+                const checkpoint = new CheckpointRepository(db).findById(args.checkpoint);
+                if (!task || !checkpoint || relative(root, realpathSync(task.workspacePath)) !== "") {
+                    throw new Error("Task or checkpoint not found in this workspace");
+                }
+                const session = new SessionRepository(db).findById(checkpoint.sessionId);
+                if (!session || session.taskId !== taskId) throw new Error("Checkpoint does not belong to task");
+                const events = new EventRepository(db).getByAttempt(checkpoint.attemptId).filter(event =>
+                    event.type === "checkpoint.created" && event.sessionId === checkpoint.sessionId &&
+                    event.metadata.checkpointId === checkpoint.id);
+                if (events.length > 1) throw new Error("Ambiguous checkpoint manifest history");
+                const event = events[0];
+                const manifest = event?.metadata.captureManifest;
+                if (manifest === undefined) {
+                    output({ checkpointId: checkpoint.id, status: "unavailable" });
+                    return;
+                }
+                if (event?.metadata.snapshotCommit !== checkpoint.snapshotCommit) {
+                    throw new Error("Checkpoint manifest identity mismatch");
+                }
+                output({ checkpointId: checkpoint.id, snapshotCommit: checkpoint.snapshotCommit,
+                    status: "recorded", manifest });
             });
         });
 

@@ -16,25 +16,14 @@ const excludedDirectories = new Set([
     "node_modules", "vendor", "dist", "build", "coverage", "target"
 ]);
 
-export function validateNewFiles(
-    workspaceRoot: string,
-    requested: readonly string[]
-): string[] {
+// Can be called at configuration load before the files exist.
+export function validateNewFileSelection(requested: unknown): string[] {
     if (!Array.isArray(requested) || requested.length > MAX_NEW_FILES) {
         throw new Error("Invalid new-file selection size");
     }
-    if (requested.length === 0) return [];
-
-    const root = realpathSync(workspaceRoot);
-    const untracked = new Set(runGit(root, [
-        "ls-files", "--others", "--exclude-standard", "-z"
-    ]).split("\0").filter(Boolean));
-    const headTracked = new Set(runGit(root, [
-        "ls-tree", "-r", "--name-only", "-z", "HEAD"
-    ]).split("\0").filter(Boolean));
     const seen = new Set<string>();
-    let total = 0;
-    for (const path of requested) {
+    const selected: string[] = [];
+    for (const path of requested as unknown[]) {
         // Portable relative file names only. No pathspecs, traversal or hidden paths.
         if (typeof path !== "string" || path.length > 240 ||
             !path.split("/").every(part =>
@@ -49,6 +38,26 @@ export function validateNewFiles(
         const key = path.toLowerCase();
         if (seen.has(key)) throw new Error("Duplicate new-file selection");
         seen.add(key);
+        selected.push(path);
+    }
+    return selected.sort();
+}
+
+export function validateNewFiles(
+    workspaceRoot: string,
+    requested: readonly string[]
+): string[] {
+    const selected = validateNewFileSelection(requested);
+    if (selected.length === 0) return [];
+    const root = realpathSync(workspaceRoot);
+    const untracked = new Set(runGit(root, [
+        "ls-files", "--others", "--exclude-standard", "-z"
+    ]).split("\0").filter(Boolean));
+    const headTracked = new Set(runGit(root, [
+        "ls-tree", "-r", "--name-only", "-z", "HEAD"
+    ]).split("\0").filter(Boolean));
+    let total = 0;
+    for (const path of selected) {
         if (!untracked.has(path) || headTracked.has(path)) {
             throw new Error("Selected file must be untracked and not ignored");
         }
@@ -72,7 +81,7 @@ export function validateNewFiles(
             }
         }
     }
-    return [...requested].sort();
+    return selected;
 }
 
 // Check the actual temporary-index entries, including post-filter sizes.

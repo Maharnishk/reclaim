@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { isAbsolute } from "node:path";
 
 import { withWorkspaceLock } from "../core/security/workspace-lock.js";
-import { createSnapshot, type SnapshotOptions } from "../core/checkpoint/snapshot.js";
+import { createSnapshot, createChangedSnapshot, type SnapshotOptions } from "../core/checkpoint/snapshot.js";
+import type { Checkpoint } from "../types/checkpoint.js";
 import { createCheckpoint } from "../core/checkpoint/checkpoint.js";
 import { createEvent } from "../core/event/event.js";
 
@@ -70,7 +71,30 @@ export class CheckpointService {
         attemptId: string,
         label: string,
         options: SnapshotOptions = {}
-    ) {
+    ): Checkpoint {
+        const checkpoint = this.captureInternal(sessionId, attemptId, label, options);
+        if (!checkpoint) throw new Error("Unexpected skipped manual checkpoint");
+        return checkpoint;
+    }
+
+    captureIfChanged(
+        sessionId: string,
+        attemptId: string,
+        label: string,
+        options: SnapshotOptions,
+        comparisonCommit: string,
+        expectedBaseCommit: string
+    ): Checkpoint | null {
+        return this.captureInternal(sessionId, attemptId, label, options, { comparisonCommit, expectedBaseCommit });
+    }
+
+    private captureInternal(
+        sessionId: string,
+        attemptId: string,
+        label: string,
+        options: SnapshotOptions,
+        comparison?: { comparisonCommit: string; expectedBaseCommit: string }
+    ): Checkpoint | null {
         if (!label.trim()) {
             throw new Error("Checkpoint label is required");
         }
@@ -91,7 +115,19 @@ export class CheckpointService {
                 throw new Error("Workspace changed before capture");
             }
 
-            const snapshot = createSnapshot(task.workspacePath, options);
+            if (comparison) {
+                const latest = this.checkpoints.findBySession(sessionId).at(-1);
+                const expected = latest?.snapshotCommit ?? comparison.expectedBaseCommit;
+                if (expected !== comparison.comparisonCommit ||
+                    (latest && latest.baseCommit !== comparison.expectedBaseCommit)) {
+                    throw new Error("Latest checkpoint changed before automatic capture");
+                }
+            }
+
+            const snapshot = comparison
+                ? createChangedSnapshot(task.workspacePath, options, comparison.comparisonCommit, comparison.expectedBaseCommit)
+                : createSnapshot(task.workspacePath, options);
+            if (!snapshot) return null;
 
             try {
                 return withTransaction(this.db, () => {
@@ -129,7 +165,8 @@ export class CheckpointService {
                                 checkpointId: checkpoint.id,
                                 snapshotCommit: checkpoint.snapshotCommit,
                                 ref: snapshot.ref,
-                                includedNewFiles: snapshot.includedNewFiles
+                                includedNewFiles: snapshot.includedNewFiles,
+                                captureManifest: { ...snapshot.manifest, origin: comparison ? "automatic" : "manual" }
                             }
                         )
                     );

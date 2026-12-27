@@ -33,13 +33,14 @@ describe("Hook runner security regression", () => {
         if (root) rmSync(root, { recursive: true, force: true });
     });
 
-    function initialize(autoCheckpoint: unknown = false): void {
+    function initialize(autoCheckpoint: unknown = false, autoIncludeNewFiles: unknown = []): void {
         mkdirSync(join(root, ".reclaim"));
         writeFileSync(configPath, JSON.stringify({
             workspacePath: root,
             title: "Fixture task",
             description: "Update the fixture",
             autoCheckpoint,
+            autoIncludeNewFiles,
             minimumIntervalMs: 0
         }));
         openDatabase(databasePath).close();
@@ -144,6 +145,33 @@ describe("Hook runner security regression", () => {
         expect(result.stderr).toContain("requires review");
         expect(counts()).toMatchObject({ tasks: 1, receipts: 3, checkpoints: 0, taskStatus: "interrupted" });
         expect(existsSync(lock)).toBe(true);
+    }, 70000);
+
+    it("rejects invalid automatic file selections in project configuration", () => {
+        initialize(true, ["../outside.ts"]);
+        const result = hook(JSON.stringify(startEvent()));
+        expect(result.status).toBe(1);
+        expect(counts()).toMatchObject({ tasks: 0, receipts: 0, checkpoints: 0 });
+    }, 40000);
+
+    it("uses the configured selection for a new-file-only change across subprocesses", () => {
+        initialize(true, ["feature.ts"]);
+        expect(hook(JSON.stringify(startEvent())).status).toBe(0);
+        writeFileSync(join(root, "feature.ts"), "export const feature = 2;\n");
+        writeFileSync(join(root, "other.ts"), "export const other = 3;\n");
+        const result = hook(JSON.stringify({
+            ...startEvent(), hookEventName: "session_end", hook_event_name: "SessionEnd",
+            timestamp: "2026-12-25T00:01:00.000Z", autoIncludeNewFiles: ["other.ts"]
+        }));
+        expect(result.status).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({ status: "processed", checkpoint: "captured" });
+        const db = openDatabase(databasePath);
+        try {
+            const commit = db.prepare("SELECT snapshot_commit FROM checkpoints").get()?.snapshot_commit;
+            if (typeof commit !== "string") throw new Error("Checkpoint missing");
+            const paths = runGit(root, ["ls-tree", "-r", "--name-only", "-z", commit]).split("\0");
+            expect(paths).toContain("feature.ts"); expect(paths).not.toContain("other.ts");
+        } finally { db.close(); }
     }, 70000);
 
 });
