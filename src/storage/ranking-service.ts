@@ -11,6 +11,9 @@ import { SessionRepository } from "./repositories/session-repository.js";
 import { CheckpointRepository } from "./repositories/checkpoint-repository.js";
 import { ValidationRepository } from "./repositories/validation-repository.js";
 import { checkpointRetentionState } from "./checkpoint-retention.js";
+import { isAbsolute } from "node:path";
+import { inspectWorkspace } from "../core/checkpoint/workspace.js";
+import type { WorkspaceState } from "../types/workspace.js";
 import { RecoveryService } from "./recovery-service.js";
 import type { RecoveryPreview, RecoveryOptions } from "../types/recovery.js";
 import type { RankedCheckpoint, RankingReport } from "../types/ranking.js";
@@ -43,6 +46,7 @@ export class RankingService {
 
         const sessions = this.sessions.findByTask(taskId);
         const candidates: RankedCheckpoint[] = [];
+        let prefetchedWorkspace: WorkspaceState | undefined;
 
         for (const session of sessions) {
             const checkpoints = this.checkpoints.findBySession(session.id);
@@ -57,7 +61,12 @@ export class RankingService {
                 if (retention === "pending" || retention === "retired") {
                     reasons.push(`Checkpoint retention status: ${retention}`);
                 } else {
-                    try { preview = this.recovery.preview(checkpoint.id, options); }
+                    try {
+                        if (prefetchedWorkspace === undefined && isAbsolute(task.workspacePath)) {
+                            prefetchedWorkspace = inspectWorkspace(task.workspacePath);
+                        }
+                        preview = this.recovery.preview(checkpoint.id, options, prefetchedWorkspace);
+                    }
                     catch { reasons.push("Recovery preview unavailable"); }
                 }
 
