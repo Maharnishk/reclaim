@@ -2,7 +2,7 @@
 
 ## Development Setup
 
-- Node.js `>=22.5.0`
+- Node.js `>=22.19.0`
 - Git
 - npm
 

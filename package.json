@@ -23,7 +23,7 @@
     "CONTRIBUTING.md"
   ],
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",

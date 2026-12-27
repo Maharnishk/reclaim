@@ -24,7 +24,7 @@ RECLAIM preserves meaningful development progress across failed or interrupted A
 
 ## Requirements
 
-- Node.js `>=22.5.0` (verified on `v22.19.0`)
+- Node.js `>=22.19.0` (verified on `v22.19.0`)
 - Git
 - npm
 
