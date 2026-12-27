@@ -19,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { acknowledgeReceipt } from "../storage/receipt-review.js";
 import { releaseAbandonedLock } from "../core/security/lock-recovery.js";
 import { ReconciliationService } from "../storage/reconciliation-service.js";
+import { CheckpointService } from "../storage/checkpoint-service.js";
 import { CheckpointRepairService } from "../storage/checkpoint-repair.js";
 
 import { runGit } from
@@ -726,6 +727,30 @@ export function createProgram(
         .requiredOption("--commit <hash>", "Expected snapshot commit from inspect-recovery")
         .action((checkpointId: string, args: { commit: string }) => {
             withReadOnlyCheckpointDatabase((service, root) => output(service.inspectUnmatched(root, checkpointId, args.commit)));
+        });
+
+    program.command("capture-checkpoint")
+        .description("Capture an active execution, optionally including explicitly selected new source files")
+        .argument("<task-id>")
+        .requiredOption("--session <id>", "Active session identifier")
+        .requiredOption("--attempt <id>", "Running attempt identifier")
+        .requiredOption("--label <text>", "Checkpoint label")
+        .option("--include-new <paths...>", "Exact untracked source file paths, relative to the repository root")
+        .option("--approve", "Approve capture of tracked changes and selected new files")
+        .action((taskId: string, args: { session: string; attempt: string; label: string; includeNew?: string[]; approve?: boolean }) => {
+            if (args.approve !== true) throw new Error("Developer approval required");
+            if (!args.label.trim() || args.label.length > 200) throw new Error("Invalid checkpoint label");
+            withDatabase((db, root) => {
+                const task = new TaskRepository(db).findById(taskId);
+                const session = new SessionRepository(db).findById(args.session);
+                if (!task || !session || session.taskId !== taskId ||
+                    relative(root, realpathSync(task.workspacePath)) !== "") {
+                    throw new Error("Task or session does not belong to this workspace");
+                }
+                output(new CheckpointService(db).capture(args.session, args.attempt, args.label, {
+                    includeNewFiles: args.includeNew ?? []
+                }));
+            });
         });
 
     return program;

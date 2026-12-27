@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isAbsolute } from "node:path";
 
 import { withWorkspaceLock } from "../core/security/workspace-lock.js";
-import { createSnapshot } from "../core/checkpoint/snapshot.js";
+import { createSnapshot, type SnapshotOptions } from "../core/checkpoint/snapshot.js";
 import { createCheckpoint } from "../core/checkpoint/checkpoint.js";
 import { createEvent } from "../core/event/event.js";
 
@@ -68,7 +68,8 @@ export class CheckpointService {
     capture(
         sessionId: string,
         attemptId: string,
-        label: string
+        label: string,
+        options: SnapshotOptions = {}
     ) {
         if (!label.trim()) {
             throw new Error("Checkpoint label is required");
@@ -90,7 +91,7 @@ export class CheckpointService {
                 throw new Error("Workspace changed before capture");
             }
 
-            const snapshot = createSnapshot(task.workspacePath);
+            const snapshot = createSnapshot(task.workspacePath, options);
 
             try {
                 return withTransaction(this.db, () => {
@@ -127,7 +128,8 @@ export class CheckpointService {
                             {
                                 checkpointId: checkpoint.id,
                                 snapshotCommit: checkpoint.snapshotCommit,
-                                ref: snapshot.ref
+                                ref: snapshot.ref,
+                                includedNewFiles: snapshot.includedNewFiles
                             }
                         )
                     );

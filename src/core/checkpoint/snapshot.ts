@@ -14,15 +14,23 @@ import { runGit } from "./git.js";
 import { inspectWorkspace } from "./workspace.js";
 import { assertGitEnvironment } from "../security/git-environment.js";
 
+import { validateNewFiles, verifyNewFileEntries } from "./new-files.js";
+
+export interface SnapshotOptions {
+    includeNewFiles?: readonly string[];
+}
+
 export interface Snapshot {
     id: string;
     baseCommit: string;
     snapshotCommit: string;
     ref: string;
+    includedNewFiles: string[];
 }
 
 export function createSnapshot(
-    workspacePath: string
+    workspacePath: string,
+    options: SnapshotOptions = {}
 ): Snapshot {
     assertGitEnvironment();
 
@@ -62,6 +70,8 @@ export function createSnapshot(
         throw new Error("Sparse workspaces are not supported");
     }
 
+    const includedNewFiles = validateNewFiles(root, options.includeNewFiles ?? []);
+
     const directory = mkdtempSync(
         join(tmpdir(), "reclaim-snapshot-")
     );
@@ -86,6 +96,13 @@ export function createSnapshot(
 
         // Capture changes to HEAD-tracked files.
         git(["add", "-u", "--", "."]);
+
+        if (includedNewFiles.length > 0) {
+            // Recheck immediately before reading the selected files.
+            validateNewFiles(root, includedNewFiles);
+            git(["--literal-pathspecs", "add", "--", ...includedNewFiles]);
+            verifyNewFileEntries(root, baseCommit, includedNewFiles, git);
+        }
 
         // Generate a tree object.
         const tree = git(["write-tree"]).trim();
@@ -125,7 +142,8 @@ export function createSnapshot(
             id,
             baseCommit,
             snapshotCommit,
-            ref
+            ref,
+            includedNewFiles
         };
     } finally {
         rmSync(directory, {
