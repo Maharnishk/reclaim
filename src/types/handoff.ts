@@ -1,7 +1,9 @@
+import type { RecoveryPolicy } from "./recovery.js";
 
 import type { RecoveryContext } from "./context.js";
 
 export interface RecoveryHandoff {
+    policy: RecoveryPolicy;
     schemaVersion: 1;
 
     taskId: string;

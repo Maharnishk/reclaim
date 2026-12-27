@@ -1,3 +1,4 @@
+import type { RecoveryPolicy } from "./recovery.js";
 
 import type { Checkpoint } from "./checkpoint.js";
 import type { CheckpointScore } from "./scoring.js";
@@ -21,6 +22,7 @@ export interface RankedCheckpoint {
 }
 
 export interface RankingReport {
+    policy: RecoveryPolicy;
     taskId: string;
     totalCheckpoints: number;
     recommendableCheckpoints: number;

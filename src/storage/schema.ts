@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -194,4 +194,19 @@ CREATE TABLE agent_receipt_reviews (
     PRIMARY KEY (agent, event_id, observed_status, observed_updated_at),
     FOREIGN KEY (agent, event_id) REFERENCES agent_event_receipts(agent, event_id)
 ) STRICT;
+`;
+
+export const MIGRATION_V6 = `
+CREATE TABLE checkpoint_retention (
+    checkpoint_id TEXT PRIMARY KEY NOT NULL REFERENCES checkpoints(id),
+    status TEXT NOT NULL CHECK (status IN ('pinned','pending','retired')),
+    expected_commit TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER checkpoint_retention_validation_guard
+BEFORE INSERT ON validations
+WHEN EXISTS (SELECT 1 FROM checkpoint_retention r WHERE r.checkpoint_id=NEW.checkpoint_id AND r.status IN ('pending','retired'))
+BEGIN
+    SELECT RAISE(ABORT, 'Checkpoint retirement prevents new validation evidence');
+END;
 `;

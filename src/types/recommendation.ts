@@ -1,3 +1,4 @@
+import type { RecoveryPolicy } from "./recovery.js";
 
 import type { TaskStatus } from "./task.js";
 
@@ -22,6 +23,7 @@ export type RecommendationStatus =
     | "task-not-eligible";
 
 export interface RecoveryRecommendation {
+    policy: RecoveryPolicy;
     schemaVersion: 1;
     taskId: string;
     taskStatus: TaskStatus;

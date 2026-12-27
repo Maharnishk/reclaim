@@ -61,9 +61,10 @@ export class ReconciliationService {
             `).all();
             const rows = this.db.prepare(`
                 SELECT c.id AS checkpointId, c.snapshot_commit AS snapshotCommit,
-                       t.workspace_path AS workspacePath
+                       t.workspace_path AS workspacePath, r.status AS retentionStatus, r.expected_commit AS retirementCommit
                 FROM checkpoints c JOIN sessions s ON s.id = c.session_id
-                JOIN tasks t ON t.id = s.task_id ORDER BY c.id
+                JOIN tasks t ON t.id = s.task_id
+                LEFT JOIN checkpoint_retention r ON r.checkpoint_id=c.id ORDER BY c.id
             `).all();
             const localRows = rows.filter(row => typeof row.workspacePath === "string" &&
                 isAbsolute(row.workspacePath) && relative(root, row.workspacePath) === "");
@@ -80,10 +81,19 @@ export class ReconciliationService {
             const expected = new Set(localRows.map(row => PREFIX + String(row.checkpointId)));
             const missingReferences: { checkpointId: string; expectedCommit: string }[] = [];
             const mismatchedReferences: { checkpointId: string; expectedCommit: string; actualCommit: string }[] = [];
+            const retentionReview: { checkpointId: string; status: string; expectedCommit: string; actualCommit: string | null }[] = [];
+            let retiredRecords = 0;
             for (const row of localRows) {
                 const checkpointId = String(row.checkpointId);
                 const expectedCommit = String(row.snapshotCommit);
                 const actualCommit = refs.get(PREFIX + checkpointId);
+                if (row.retentionStatus === "pending" || row.retentionStatus === "retired") {
+                    if (row.retentionStatus === "retired") retiredRecords++;
+                    if (row.retentionStatus === "pending" || actualCommit !== undefined || row.retirementCommit !== expectedCommit) {
+                        retentionReview.push({checkpointId, status: String(row.retentionStatus), expectedCommit, actualCommit: actualCommit ?? null});
+                    }
+                    continue;
+                }
                 if (actualCommit === undefined) missingReferences.push({ checkpointId, expectedCommit });
                 else if (actualCommit !== expectedCommit) mismatchedReferences.push({ checkpointId, expectedCommit, actualCommit });
             }
@@ -101,10 +111,10 @@ export class ReconciliationService {
                     localRecords: localRows.length,
                     otherWorkspaceRecords: rows.length - localRows.length,
                     repositoryReferences: refs.size,
-                    missingReferences, mismatchedReferences, unmatchedReferences
+                    missingReferences, mismatchedReferences, unmatchedReferences, retiredRecords, retentionReview
                 },
                 requiresReview: lockStatus !== "absent" || receipts.length > 0 || activeSessions.length > 0 ||
-                    missingReferences.length > 0 || mismatchedReferences.length > 0 || unmatchedReferences.length > 0 || rows.length !== localRows.length,
+                    retentionReview.length > 0 || missingReferences.length > 0 || mismatchedReferences.length > 0 || unmatchedReferences.length > 0 || rows.length !== localRows.length,
                 limitations: [
                     "Active sessions and existing locks may belong to live processes.",
                     "Reviewed receipts remain blocked from replay; acknowledgment is not successful processing.",

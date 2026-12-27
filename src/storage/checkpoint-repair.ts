@@ -5,6 +5,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { runGit } from "../core/checkpoint/git.js";
 import { requireWorkspaceRoot } from "../core/security/workspace-guard.js";
 import { withWorkspaceLock } from "../core/security/workspace-lock.js";
+import { assertCheckpointAvailable } from "./checkpoint-retention.js";
 import { SCHEMA_VERSION } from "./schema.js";
 
 const PREFIX = "refs/reclaim/checkpoints/";
@@ -94,6 +95,7 @@ export class CheckpointRepairService {
                 JOIN tasks t ON t.id = s.task_id WHERE c.id = ?
             `).get(options.checkpointId);
             if (!row) throw new Error("Checkpoint metadata not found");
+            assertCheckpointAvailable(this.db, options.checkpointId);
             if (typeof row.workspacePath !== "string" || !isAbsolute(row.workspacePath) ||
                 relative(root, realpathSync(row.workspacePath)) !== "") {
                 throw new Error("Checkpoint belongs to another workspace");

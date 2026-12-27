@@ -1,4 +1,5 @@
 
+import { resolveRecoveryPolicy } from "../core/recovery/policy.js";
 import { Command } from "commander";
 
 import {
@@ -21,6 +22,7 @@ import { releaseAbandonedLock } from "../core/security/lock-recovery.js";
 import { ReconciliationService } from "../storage/reconciliation-service.js";
 import { EventRepository } from "../storage/repositories/event-repository.js";
 import { CheckpointService } from "../storage/checkpoint-service.js";
+import { CheckpointRetentionService } from "../storage/checkpoint-retention.js";
 import { CheckpointRepairService } from "../storage/checkpoint-repair.js";
 
 import { runGit } from
@@ -107,6 +109,7 @@ function readRestoration(
     }
 
     return {
+        policy: resolveRecoveryPolicy(data.policy),
         checkpointId: field("checkpointId"),
         snapshotCommit: field("snapshotCommit"),
         originalWorkspace: field("originalWorkspace"),
@@ -363,18 +366,20 @@ export function createProgram(
     program.command("recommend")
         .description("Generate a recovery recommendation")
         .argument("<task-id>")
+        .option("--policy <mode>", "strict, balanced or exploratory", "balanced")
         .option(
             "--allow-dirty",
             "Allow isolated recovery with ordinary unstaged changes"
         )
         .action((
             taskId: string,
-            args: { allowDirty?: boolean }
+            args: { allowDirty?: boolean; policy?: string }
         ) => {
             withDatabase(db => {
                 output(
                     new RecommendationService(db)
                         .recommend(taskId, {
+                            policy: resolveRecoveryPolicy(args.policy),
                             allowDirtyWorkspace:
                                 args.allowDirty === true
                         })
@@ -399,6 +404,7 @@ export function createProgram(
             "--approve",
             "Explicitly approve restoration"
         )
+        .option("--policy <mode>", "strict, balanced or exploratory", "balanced")
         .option(
             "--allow-dirty",
             "Allow isolated recovery with ordinary unstaged changes"
@@ -410,6 +416,7 @@ export function createProgram(
                 output: string;
                 approve?: boolean;
                 allowDirty?: boolean;
+                policy?: string;
             }
         ) => {
             if (args.approve !== true) {
@@ -422,6 +429,7 @@ export function createProgram(
                 const recommendation =
                     new RecommendationService(db)
                         .recommend(taskId, {
+                            policy: resolveRecoveryPolicy(args.policy),
                             allowDirtyWorkspace:
                                 args.allowDirty === true
                         });
@@ -465,7 +473,8 @@ export function createProgram(
                         .restore(
                             selected.preview,
                             true,
-                            resolve(root, args.output)
+                            resolve(root, args.output),
+                            { taskId, policy: resolveRecoveryPolicy(args.policy) }
                         );
 
                 output(result);
@@ -485,6 +494,7 @@ export function createProgram(
             "--approve",
             "Approve recovery context generation"
         )
+        .option("--policy <mode>", "strict, balanced or exploratory", "balanced")
         .option(
             "--allow-dirty",
             "Allow isolated recovery with ordinary unstaged changes"
@@ -495,6 +505,7 @@ export function createProgram(
                 restoration: string;
                 approve?: boolean;
                 allowDirty?: boolean;
+                policy?: string;
             }
         ) => {
             if (args.approve !== true) {
@@ -528,6 +539,7 @@ export function createProgram(
                             restoration,
                             true,
                             {
+                                policy: resolveRecoveryPolicy(args.policy),
                                 allowDirtyWorkspace:
                                     args.allowDirty === true
                             }
@@ -785,6 +797,34 @@ export function createProgram(
                     status: "recorded", manifest });
             });
         });
+
+    program.command("retention-preview")
+        .description("Read-only checkpoint retention preview")
+        .action(() => {
+            const root = workspaceRoot();
+            const {databasePath} = validateRuntimePaths(root);
+            if (!existsSync(databasePath)) throw new Error("RECLAIM is not initialized. Run reclaim init.");
+            const db = new DatabaseSync(databasePath, {readOnly:true});
+            try { output(new CheckpointRetentionService(db).preview(root)); } finally { db.close(); }
+        });
+
+    for (const command of ["pin-checkpoint", "unpin-checkpoint", "retire-checkpoint"] as const) {
+        program.command(command)
+            .description("Explicit offline checkpoint retention maintenance")
+            .argument("<checkpoint-id>")
+            .requiredOption("--commit <hash>", "Expected snapshot commit from retention-preview")
+            .option("--approve", "Approve the operation")
+            .option("--confirm-offline", "Confirm all agent and RECLAIM processes are stopped")
+            .action((id: string, args: {commit:string; approve?:boolean; confirmOffline?:boolean}) => {
+                if (args.approve !== true || args.confirmOffline !== true) throw new Error("Explicit approval and offline confirmation required");
+                withDatabase((db, root) => {
+                    const service = new CheckpointRetentionService(db);
+                    const options = {approved:true, offline:true};
+                    output(command === "retire-checkpoint" ? service.retire(root,id,args.commit,options) :
+                        service.setPinned(root,id,args.commit,command === "pin-checkpoint",options));
+                });
+            });
+    }
 
     return program;
 }

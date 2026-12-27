@@ -19,6 +19,9 @@ export interface RecoveryPreview {
     generatedAt: string;
     allowDirtyWorkspace: boolean;
 }
+export type RecoveryPolicy = "strict" | "balanced" | "exploratory";
+
 export interface RecoveryOptions {
+    policy?: RecoveryPolicy;
     allowDirtyWorkspace?: boolean;
 }

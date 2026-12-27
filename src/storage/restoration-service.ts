@@ -20,9 +20,12 @@ import {
 
 import { runGit } from "../core/checkpoint/git.js";
 import { RecoveryService } from "./recovery-service.js";
-import type { RecoveryPreview } from "../types/recovery.js";
+import { RecommendationService } from "./recommendation-service.js";
+import { resolveRecoveryPolicy } from "../core/recovery/policy.js";
+import type { RecoveryPolicy, RecoveryPreview } from "../types/recovery.js";
 
 export interface RestorationResult {
+    policy?: RecoveryPolicy;
     checkpointId: string;
     snapshotCommit: string;
     originalWorkspace: string;
@@ -33,14 +36,15 @@ export interface RestorationResult {
 export class RestorationService {
     private readonly recovery: RecoveryService;
 
-    constructor(db: DatabaseSync) {
+    constructor(private readonly db: DatabaseSync) {
         this.recovery = new RecoveryService(db);
     }
 
     restore(
         approvedPreview: RecoveryPreview,
         approved: boolean,
-        outputParent: string = tmpdir()
+        outputParent: string = tmpdir(),
+        selection?: { taskId: string; policy: RecoveryPolicy }
     ): RestorationResult {
         if (approved !== true) {
             throw new Error("Developer approval required");
@@ -53,6 +57,17 @@ export class RestorationService {
         assertGitEnvironment();
 
         return withWorkspaceLock(approvedPreview.workspace.root, () => {
+            const policy = selection === undefined ? undefined : resolveRecoveryPolicy(selection.policy);
+            if (selection !== undefined && policy !== undefined) {
+                const recommendation = new RecommendationService(this.db).recommend(selection.taskId, {
+                    policy, allowDirtyWorkspace: approvedPreview.allowDirtyWorkspace === true
+                });
+                if (recommendation.status !== "recommended" ||
+                    recommendation.selectedCheckpoint?.checkpoint.id !== approvedPreview.checkpoint.id ||
+                    recommendation.selectedCheckpoint.checkpoint.snapshotCommit !== approvedPreview.checkpoint.snapshotCommit) {
+                    throw new Error("Recovery recommendation changed under the selected policy");
+                }
+            }
             // Revalidate the previously approved preview.
             const current = this.recovery.preview(
                 approvedPreview.checkpoint.id,
@@ -136,6 +151,7 @@ export class RestorationService {
                 }
 
                 return {
+                    ...(policy === undefined ? {} : { policy }),
                     checkpointId: current.checkpoint.id,
                     snapshotCommit: restoredCommit,
                     originalWorkspace: root,

@@ -107,7 +107,7 @@ describe("Offline reconciliation maintenance", () => {
         } finally { old.close(); }
         const migrated = openDatabase(path);
         try {
-            expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(5);
+            expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
             expect(migrated.prepare("SELECT status FROM agent_event_receipts").get()?.status).toBe("uncertain");
             expect(migrated.prepare("SELECT COUNT(*) AS count FROM agent_receipt_reviews").get()?.count).toBe(0);
         } finally { migrated.close(); }

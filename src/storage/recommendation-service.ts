@@ -1,4 +1,5 @@
 
+import { resolveRecoveryPolicy } from "../core/recovery/policy.js";
 import type { DatabaseSync } from "node:sqlite";
 
 import { TaskRepository } from
@@ -37,6 +38,7 @@ export class RecommendationService {
     taskId: string,
     options: RecoveryOptions = {}
 ): RecoveryRecommendation {
+        const policy = resolveRecoveryPolicy(options.policy);
         const task = this.tasks.findById(taskId);
 
         if (!task) {
@@ -48,6 +50,7 @@ export class RecommendationService {
 
         const result: RecoveryRecommendation = {
             schemaVersion: 1,
+            policy,
             taskId,
             taskStatus: task.status,
             status: "blocked",
@@ -70,6 +73,9 @@ export class RecommendationService {
             generatedAt: new Date().toISOString()
         };
 
+        if (policy === "exploratory") {
+            result.warnings.push("Exploratory policy permits unvalidated or unsuccessful work; do not treat selection as evidence of correctness.");
+        }
         if (failureReport.repeatedFailures.length > 0) {
             result.warnings.push(
                 "Repeated failure signatures detected. Review previous attempts before retrying."
@@ -130,7 +136,7 @@ export class RecommendationService {
                 result.status = "manual-review";
 
                 result.reasons.push(
-                    "Recovery candidates exist, but validation evidence is insufficient or inconsistent"
+                    `Recovery candidates exist, but none meets the ${policy} evidence policy`
                 );
             } else {
                 result.status = "blocked";
@@ -191,6 +197,9 @@ export class RecommendationService {
             );
         }
 
+        if (selected.score.evidenceCoverage === 0) {
+            result.warnings.push("The selected checkpoint has no reported validation evidence.");
+        }
         if (selected.score.evidenceCoverage < 100) {
             result.warnings.push(
                 "The selected checkpoint has incomplete validation coverage."

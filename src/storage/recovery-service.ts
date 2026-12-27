@@ -1,5 +1,6 @@
 
 import type { DatabaseSync } from "node:sqlite";
+import { assertCheckpointAvailable } from "./checkpoint-retention.js";
 import { isAbsolute } from "node:path";
 
 import { runGit } from "../core/checkpoint/git.js";
@@ -21,7 +22,7 @@ export class RecoveryService {
     private readonly sessions: SessionRepository;
     private readonly tasks: TaskRepository;
 
-    constructor(db: DatabaseSync) {
+    constructor(private readonly db: DatabaseSync) {
         this.checkpoints = new CheckpointRepository(db);
         this.sessions = new SessionRepository(db);
         this.tasks = new TaskRepository(db);
@@ -37,6 +38,8 @@ export class RecoveryService {
         if (!checkpoint) {
             throw new Error("Checkpoint not found");
         }
+
+        assertCheckpointAvailable(this.db, checkpointId);
 
         const session = this.sessions.findById(
             checkpoint.sessionId
