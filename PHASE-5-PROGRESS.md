@@ -2,7 +2,7 @@
 
 ## Current Status
 - **Branch:** `phase-5-completion` (branched from `main` at `de9c5f2`)
-- **Current Milestone:** Phase 5.5D — Recovery Workflow Integration Testing
+- **Current Milestone:** Phase 5.6 — Performance Benchmarking and Optimization
 - **Schema Version:** SQLite V7 (`SCHEMA_VERSION = 7`)
 - **Package Version:** `0.3.0-alpha` (existing Git tags: `v0.2.0-alpha`, `v0.3.0-alpha`, `v0.4.0-alpha`)
 - **Environment:** Windows 11, Node.js `v22.19.0`, npm `11.21.1`, Git `2.51.0.windows.1`
@@ -27,7 +27,7 @@
 
 - [x] **Baseline Audit** — Repo structure, git state, schema V7, typecheck, full test suite (332/332).
 - [x] **Phase 5.5C** — Improved Evidence-Based Recommendations (explainability, candidate comparison, rejection reasons, observed vs inferred, stale/incomplete/contradictory warnings, policy consistency, CLI `--format text` & handoff parity).
-- [ ] **Phase 5.5D** — Recovery Workflow Integration Testing (full E2E workflows, failure paths, rollback, lock contention, retention, migration compatibility, workspace preservation, project verification skill).
+- [x] **Phase 5.5D** — Recovery Workflow Integration Testing (full E2E workflows, failure paths, rollback, lock contention, retention, migration compatibility, workspace preservation, project verification skill).
 - [ ] **Phase 5.6** — Performance Benchmarking and Optimization (reproducible benchmark script, small/medium/large synthetic repos, latency/memory measurements, justified optimizations only, performance report).
 - [ ] **Phase 5.7** — Packaging and CI/CD (build config, `bin`, `files`, runtime compatibility, `npm pack` + clean local install smoke test, GitHub Actions CI matrix, audit/secret scanning).
 - [ ] **Phase 5.8** — Professional Documentation and Demonstration (README, guides, architecture w/ Mermaid, CLI reference, security model & limitations, CHANGELOG, CONTRIBUTING, SECURITY, reproducible demo).
