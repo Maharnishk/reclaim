@@ -16,7 +16,10 @@ import {
 } from "node:path";
 
 import { DatabaseSync } from "node:sqlite";
+import { acknowledgeReceipt } from "../storage/receipt-review.js";
+import { releaseAbandonedLock } from "../core/security/lock-recovery.js";
 import { ReconciliationService } from "../storage/reconciliation-service.js";
+import { CheckpointRepairService } from "../storage/checkpoint-repair.js";
 
 import { runGit } from
     "../core/checkpoint/git.js";
@@ -657,6 +660,72 @@ export function createProgram(
             } finally {
                 db.close();
             }
+        });
+
+    // Maintenance only: the developer must stop every cooperating process first.
+    program.command("acknowledge-receipt")
+        .description("Record review of an unresolved event without replaying it")
+        .requiredOption("--agent <agent>", "Agent from inspection")
+        .requiredOption("--event <id>", "Event ID from inspection")
+        .requiredOption("--status <status>", "Observed processing or uncertain status")
+        .requiredOption("--updated-at <timestamp>", "Observed updatedAt from inspection")
+        .requiredOption("--reason <text>", "Reason for acknowledgment")
+        .option("--confirm-offline", "Confirm all agent and RECLAIM processes are stopped")
+        .option("--approve", "Approve this maintenance operation")
+        .action((args: { agent: string; event: string; status: string; updatedAt: string; reason: string; confirmOffline?: boolean; approve?: boolean }) => {
+            if (args.approve !== true || args.confirmOffline !== true) {
+                throw new Error("Explicit approval and offline confirmation required");
+            }
+            withDatabase(db => output(acknowledgeReceipt(db, {
+                agent: args.agent, eventId: args.event, status: args.status,
+                updatedAt: args.updatedAt, reason: args.reason,
+                approved: args.approve === true, offline: args.confirmOffline === true
+            })));
+        });
+
+    program.command("release-lock")
+        .description("Release an explicitly inspected empty abandoned lock (offline maintenance only)")
+        .requiredOption("--token <token>", "Lock observation token from inspect-recovery")
+        .option("--confirm-offline", "Confirm every RECLAIM process using this repository is stopped")
+        .option("--approve", "Approve removal of the empty lock directory")
+        .action((args: { token: string; confirmOffline?: boolean; approve?: boolean }) => {
+            if (args.approve !== true || args.confirmOffline !== true) {
+                throw new Error("Explicit approval and offline confirmation required");
+            }
+            output(releaseAbandonedLock(workspaceRoot(), args.token, {
+                approved: args.approve === true, offline: args.confirmOffline === true
+            }));
+        });
+
+    // No schema migration or metadata mutation during checkpoint maintenance.
+    function withReadOnlyCheckpointDatabase<T>(operation: (service: CheckpointRepairService, root: string) => T): T {
+        const root = workspaceRoot();
+        const { databasePath } = validateRuntimePaths(root);
+        if (!existsSync(databasePath)) throw new Error("RECLAIM is not initialized. Run reclaim init.");
+        const db = new DatabaseSync(databasePath, { readOnly: true });
+        try { return operation(new CheckpointRepairService(db), root); }
+        finally { db.close(); }
+    }
+
+    program.command("repair-checkpoint-ref")
+        .description("Recreate a missing checkpoint ref from existing verified metadata (offline only)")
+        .argument("<checkpoint-id>")
+        .requiredOption("--commit <hash>", "Expected snapshot commit from inspect-recovery")
+        .option("--confirm-offline", "Confirm all agent and RECLAIM processes are stopped")
+        .option("--approve", "Approve creation of the missing reference")
+        .action((checkpointId: string, args: { commit: string; confirmOffline?: boolean; approve?: boolean }) => {
+            if (args.approve !== true || args.confirmOffline !== true) throw new Error("Explicit approval and offline confirmation required");
+            withReadOnlyCheckpointDatabase((service, root) => output(service.repairMissingReference(root, {
+                checkpointId, expectedCommit: args.commit, approved: true, offline: true
+            })));
+        });
+
+    program.command("inspect-unmatched-checkpoint")
+        .description("Inspect an unmatched snapshot without assigning ownership or changing it")
+        .argument("<checkpoint-id>")
+        .requiredOption("--commit <hash>", "Expected snapshot commit from inspect-recovery")
+        .action((checkpointId: string, args: { commit: string }) => {
+            withReadOnlyCheckpointDatabase((service, root) => output(service.inspectUnmatched(root, checkpointId, args.commit)));
         });
 
     return program;

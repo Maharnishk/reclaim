@@ -22,4 +22,5 @@ export type IngestionResult =
         status: "needs-review";
         eventId: string;
         receiptStatus: "processing" | "uncertain";
+        acknowledged?: true;
     };

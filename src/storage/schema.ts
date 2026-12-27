@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -182,3 +182,16 @@ export const MIGRATION_V4 = `
     WHERE external_session_id IS NOT NULL;
 `;
 
+
+export const MIGRATION_V5 = `
+CREATE TABLE agent_receipt_reviews (
+    agent TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    observed_status TEXT NOT NULL CHECK (observed_status IN ('processing', 'uncertain')),
+    observed_updated_at TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 1000),
+    reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (agent, event_id, observed_status, observed_updated_at),
+    FOREIGN KEY (agent, event_id) REFERENCES agent_event_receipts(agent, event_id)
+) STRICT;
+`;

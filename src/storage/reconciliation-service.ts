@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { lstatSync } from "node:fs";
+import { inspectOperationLock } from "../core/security/lock-recovery.js";
 import { isAbsolute, relative } from "node:path";
 import { runGit } from "../core/checkpoint/git.js";
 import { requireWorkspaceRoot } from "../core/security/workspace-guard.js";
@@ -16,14 +16,8 @@ export class ReconciliationService {
     inspect(workspacePath: string) {
         const root = requireWorkspaceRoot(workspacePath);
         const lockPath = workspaceLockPath(root);
-        let lockStatus: "absent" | "present" | "unexpected-path" = "absent";
-        try {
-            const stat = lstatSync(lockPath);
-            lockStatus = stat.isDirectory() && !stat.isSymbolicLink()
-                ? "present" : "unexpected-path";
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
+        const lock = inspectOperationLock(lockPath);
+        const lockStatus = lock.status;
 
         if (this.db.isTransaction) {
             throw new Error("Reconciliation inspection requires its own read transaction");
@@ -37,8 +31,16 @@ export class ReconciliationService {
             const receipts = this.db.prepare(`
                 SELECT agent, event_id AS eventId, external_session_id AS externalSessionId,
                        event_type AS eventType, status, received_at AS receivedAt, updated_at AS updatedAt
-                FROM agent_event_receipts WHERE status IN ('processing', 'uncertain')
+                FROM agent_event_receipts r WHERE status IN ('processing', 'uncertain')
+                AND NOT EXISTS (SELECT 1 FROM agent_receipt_reviews v
+                    WHERE v.agent = r.agent AND v.event_id = r.event_id
+                    AND v.observed_status = r.status AND v.observed_updated_at = r.updated_at)
                 ORDER BY received_at, agent, event_id
+            `).all();
+            const reviewedReceipts = this.db.prepare(`
+                SELECT agent, event_id AS eventId, observed_status AS observedStatus,
+                       observed_updated_at AS observedUpdatedAt, reason, reviewed_at AS reviewedAt
+                FROM agent_receipt_reviews ORDER BY reviewed_at, agent, event_id
             `).all();
             const activeSessions = this.db.prepare(`
                 SELECT s.id AS sessionId, s.task_id AS taskId, s.agent,
@@ -90,8 +92,9 @@ export class ReconciliationService {
             return {
                 schemaVersion: 1 as const,
                 workspace: root,
-                lock: { path: lockPath, status: lockStatus },
+                lock,
                 unresolvedReceipts: receipts,
+                reviewedReceipts,
                 activeSessions,
                 checkpointFailureHistory,
                 checkpoints: {
@@ -104,6 +107,7 @@ export class ReconciliationService {
                     missingReferences.length > 0 || mismatchedReferences.length > 0 || unmatchedReferences.length > 0 || rows.length !== localRows.length,
                 limitations: [
                     "Active sessions and existing locks may belong to live processes.",
+                    "Reviewed receipts remain blocked from replay; acknowledgment is not successful processing.",
                     "Checkpoint failure history shows up to 50 recent warnings; it does not establish unresolved state.",
                     "Unmatched references may belong to another linked worktree or database.",
                     "Git reference identity is compared; object integrity is not independently verified.",

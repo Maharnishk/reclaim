@@ -92,7 +92,7 @@ export class IngestionService {
         // has already been claimed.
         if (Number(claim.changes) === 0) {
             const receipt = this.db.prepare(`
-                SELECT payload_hash, status
+                SELECT payload_hash, status, updated_at
                 FROM agent_event_receipts
                 WHERE agent = ?
                   AND event_id = ?
@@ -124,7 +124,14 @@ export class IngestionService {
                 receipt.status === "processing" ||
                 receipt.status === "uncertain"
             ) {
+                if (typeof receipt.updated_at !== "string") throw new Error("Invalid receipt timestamp");
+                const reviewed = this.db.prepare(`
+                    SELECT 1 FROM agent_receipt_reviews
+                    WHERE agent = ? AND event_id = ? AND observed_status = ?
+                      AND observed_updated_at = ?
+                `).get(event.agent, event.eventId, receipt.status, receipt.updated_at);
                 return {
+                    ...(reviewed ? { acknowledged: true as const } : {}),
                     status: "needs-review",
                     eventId: event.eventId,
                     receiptStatus: receipt.status
