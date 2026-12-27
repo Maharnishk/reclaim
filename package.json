@@ -1,16 +1,47 @@
 {
   "name": "reclaim",
   "version": "0.3.0-alpha",
-  "description": "",
-  "main": "index.js",
+  "description": "Local-first, evidence-driven, crash-resilient recovery engine for AI coding agents",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "reclaim": "./dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "docs",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run clean && npm run build",
     "test": "vitest run --maxWorkers=2 --testTimeout=30000",
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "reclaim": "tsx src/cli/index.ts",
     "benchmark": "tsx scripts/benchmark.ts"
   },
-  "keywords": [],
+  "keywords": [
+    "ai-coding-agents",
+    "recovery",
+    "checkpoints",
+    "sqlite",
+    "git-worktree",
+    "local-first"
+  ],
   "author": "",
   "license": "ISC",
   "type": "module",

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main, phase-5-completion]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Production build
+        run: npm run build
+
+      - name: Run regression tests
+        env:
+          GIT_EDITOR: ""
+          GIT_PAGER: ""
+        run: npm test
+
+      - name: Verify package tarball
+        run: npm pack --dry-run
+
+      - name: Clean install smoke test
+        shell: bash
+        run: |
+          TARBALL="$(npm pack --silent)"
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR" "$TARBALL"' EXIT
+          npm --prefix "$TMPDIR" install --no-save "$PWD/$TARBALL"
+          "$TMPDIR/node_modules/.bin/reclaim" --version
+          "$TMPDIR/node_modules/.bin/reclaim" --help

@@ -1,4 +1,4 @@
-
+#!/usr/bin/env node
 import { CommanderError } from "commander";
 import { createProgram } from "./program.js";
 
