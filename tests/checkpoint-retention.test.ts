@@ -126,7 +126,7 @@ describe("Checkpoint retention", () => {
         old.close();
         const migrated=openDatabase(path);
         try {
-            expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+            expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
             expect(migrated.prepare("SELECT id FROM tasks").get()?.id).toBe(run.task.id);
             expect(migrated.prepare("SELECT id FROM checkpoints").get()?.id).toBe(checkpoint.id);
             expect(migrated.prepare("SELECT COUNT(*) AS count FROM checkpoint_retention").get()?.count).toBe(0);

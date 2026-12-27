@@ -181,7 +181,8 @@ export class AgentLifecycleService {
                 event.description,
                 this.workspacePath,
                 this.trustedAgent,
-                event.externalSessionId
+                event.externalSessionId,
+                event.occurredAt
             );
 
             return {

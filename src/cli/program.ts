@@ -1,3 +1,4 @@
+import { TaskContinuationService, inspectContinuation } from "../storage/task-continuation.js";
 
 import { resolveRecoveryPolicy } from "../core/recovery/policy.js";
 import { Command } from "commander";
@@ -825,6 +826,35 @@ export function createProgram(
                 });
             });
     }
+
+    program.command("continue-next-session")
+        .description("Arm a one-time continuation for the next Grok session in this workspace (10 minutes)")
+        .argument("<task-id>")
+        .option("--approve", "Approve continuation of this task")
+        .option("--confirm-offline", "Confirm other agent sessions are stopped")
+        .action((taskId: string, args: {approve?: boolean; confirmOffline?: boolean}) => {
+            if (args.approve !== true || args.confirmOffline !== true) throw new Error("Explicit approval and offline confirmation required");
+            withDatabase((db, root) => output(new TaskContinuationService(db).arm(root, taskId, {approved:true, offline:true})));
+        });
+
+    program.command("continuation-status")
+        .description("Inspect the current one-time continuation request")
+        .action(() => {
+            const root = workspaceRoot();
+            const { databasePath } = validateRuntimePaths(root);
+            if (!existsSync(databasePath)) throw new Error("RECLAIM is not initialized. Run reclaim init.");
+            const db = new DatabaseSync(databasePath, {readOnly:true});
+            try { output(inspectContinuation(db, root) ?? {status:"none"}); } finally { db.close(); }
+        });
+
+    program.command("cancel-continuation")
+        .description("Cancel the exact unconsumed continuation request")
+        .argument("<request-id>")
+        .option("--approve", "Approve cancellation")
+        .action((requestId: string, args: {approve?:boolean}) => {
+            if (args.approve !== true) throw new Error("Explicit approval required");
+            withDatabase((db, root) => output(new TaskContinuationService(db).cancel(root, requestId, true)));
+        });
 
     return program;
 }

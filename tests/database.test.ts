@@ -72,7 +72,7 @@ describe("Checkpoint Engine", () => {
                 expect(
                     db.prepare("PRAGMA user_version")
                         .get()?.user_version
-                ).toBe(6);
+                ).toBe(7);
 
                 expect(
                     new TaskRepository(db).findById(task.id)

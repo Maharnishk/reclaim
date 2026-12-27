@@ -17,6 +17,7 @@ import { SessionRepository } from "./repositories/session-repository.js";
 import { AttemptRepository } from "./repositories/attempt-repository.js";
 import { EventRepository } from "./repositories/event-repository.js";
 import { withTransaction } from "./transaction.js";
+import { assertContinuationTask, CONTINUATION_AGENT, inspectContinuation, continuationSessionCount } from "./task-continuation.js";
 
 export class StateService {
     private readonly db: DatabaseSync;
@@ -35,84 +36,91 @@ export class StateService {
 
 
     retryRun(taskId: string, agent: string) {
-        return withTransaction(this.db, () => {
-            const task = this.tasks.findById(taskId);
+        return withTransaction(this.db, () => this.retryWithinTransaction(taskId, agent));
+    }
 
-            if (!task) {
-                throw new Error("Task not found");
-            }
+    private retryWithinTransaction(taskId: string, agent: string, externalSessionId?: string, requestId?: string) {
+        const task = this.tasks.findById(taskId);
 
-            if (
-                task.status !== "failed" &&
-                task.status !== "interrupted"
-            ) {
-                throw new Error("Task is not eligible for retry");
-            }
+        if (!task) {
+            throw new Error("Task not found");
+        }
 
-            const previousSessions =
-                this.sessions.findByTask(task.id);
+        if (
+            task.status !== "failed" &&
+            task.status !== "interrupted"
+        ) {
+            throw new Error("Task is not eligible for retry");
+        }
 
-            const hasActiveExecution = previousSessions.some(
-                session =>
-                    session.status === "active" ||
-                    this.attempts
-                        .findBySession(session.id)
-                        .some(a => a.status === "running")
-            );
+        const previousSessions =
+            this.sessions.findByTask(task.id);
 
-            if (hasActiveExecution) {
-                throw new Error("Task already has an active execution");
-            }
+        const hasActiveExecution = previousSessions.some(
+            session =>
+                session.status === "active" ||
+                this.attempts
+                    .findBySession(session.id)
+                    .some(a => a.status === "running")
+        );
 
-            const updatedTask = updateTaskStatus(
-                task, "running"
-            );
+        if (hasActiveExecution) {
+            throw new Error("Task already has an active execution");
+        }
 
-            this.db.prepare(`
-                UPDATE tasks
-                SET status = ?, updated_at = ?
-                WHERE id = ?
-            `).run(
-                updatedTask.status,
-                updatedTask.updatedAt,
-                updatedTask.id
-            );
+        const updatedTask = updateTaskStatus(
+            task, "running"
+        );
 
-            const session = createSession(task.id, agent);
-            this.sessions.insert(session);
+        this.db.prepare(`
+            UPDATE tasks
+            SET status = ?, updated_at = ?
+            WHERE id = ?
+        `).run(
+            updatedTask.status,
+            updatedTask.updatedAt,
+            updatedTask.id
+        );
 
-            const attempt = createAttempt(
+        const session = {
+            ...createSession(task.id, agent),
+            ...(externalSessionId !== undefined ? { externalSessionId } : {})
+        };
+        this.sessions.insert(session);
+
+        const attempt = createAttempt(
+            session.id,
+            1,
+            task.description
+        );
+
+        this.attempts.insert(attempt);
+
+        this.events.append(
+            createEvent(
                 session.id,
-                1,
-                task.description
-            );
+                null,
+                "session.started",
+                "Recovery session started",
+                "info",
+                requestId === undefined ? {} : { continuationRequestId: requestId, taskId: task.id }
+            )
+        );
 
-            this.attempts.insert(attempt);
+        this.events.append(
+            createEvent(
+                session.id,
+                attempt.id,
+                "attempt.started",
+                "New recovery attempt started"
+            )
+        );
 
-            this.events.append(
-                createEvent(
-                    session.id,
-                    null,
-                    "session.started",
-                    "Recovery session started"
-                )
-            );
-
-            this.events.append(
-                createEvent(
-                    session.id,
-                    attempt.id,
-                    "attempt.started",
-                    "New recovery attempt started"
-                )
-            );
-
-            return {
-                task: updatedTask,
-                session,
-                attempt
-            };
-        });
+        return {
+            task: updatedTask,
+            session,
+            attempt
+        };
     }
 
   startRun(
@@ -120,9 +128,30 @@ export class StateService {
     description: string,
     workspacePath: string,
     agent: string,
-    externalSessionId?: string
+    externalSessionId?: string,
+    hookOccurredAt?: string
 ) {
         return withTransaction(this.db, () => {
+            // Only normalized starts from the trusted Grok lifecycle may consume a request.
+            if (agent === CONTINUATION_AGENT && externalSessionId !== undefined && hookOccurredAt !== undefined) {
+                const request = inspectContinuation(this.db, workspacePath);
+                if (request) {
+                    const eventTime = Date.parse(hookOccurredAt);
+                    if (request.status !== "armed" || !Number.isFinite(eventTime) ||
+                        eventTime < Date.parse(request.armedAt) || eventTime >= Date.parse(request.expiresAt)) {
+                        throw new Error("Continuation request expired or event outside approval window; inspect and cancel it");
+                    }
+                    const task = assertContinuationTask(this.db, workspacePath, request.taskId);
+                    if (task.updatedAt !== request.observedTaskUpdatedAt ||
+                        continuationSessionCount(this.db, task.id) !== request.observedSessionCount) {
+                        throw new Error("Task changed after continuation approval; inspect and cancel the request");
+                    }
+                    const run = this.retryWithinTransaction(request.taskId, agent, externalSessionId, request.requestId);
+                    const removed = this.db.prepare("DELETE FROM task_continuation_requests WHERE id=?").run(request.requestId);
+                    if (Number(removed.changes) !== 1) throw new Error("Continuation request changed");
+                    return run;
+                }
+            }
             const task = updateTaskStatus(
                 createTask(title, description, workspacePath),
                 "running"

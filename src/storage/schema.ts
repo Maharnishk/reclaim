@@ -1,5 +1,5 @@
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA = `
 CREATE TABLE tasks (
@@ -209,4 +209,18 @@ WHEN EXISTS (SELECT 1 FROM checkpoint_retention r WHERE r.checkpoint_id=NEW.chec
 BEGIN
     SELECT RAISE(ABORT, 'Checkpoint retirement prevents new validation evidence');
 END;
+`;
+
+export const MIGRATION_V7 = `
+CREATE TABLE task_continuation_requests (
+    id TEXT PRIMARY KEY NOT NULL,
+    workspace_path TEXT NOT NULL,
+    agent TEXT NOT NULL CHECK (agent = 'grok-build'),
+    task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id),
+    armed_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    observed_task_updated_at TEXT NOT NULL,
+    observed_session_count INTEGER NOT NULL CHECK (observed_session_count >= 1),
+    UNIQUE (workspace_path, agent)
+) STRICT;
 `;
