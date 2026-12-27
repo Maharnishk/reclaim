@@ -1,5 +1,6 @@
 
 import { resolveRecoveryPolicy } from "../core/recovery/policy.js";
+import { buildRecommendationExplanation } from "../core/recovery/recommendation-explain.js";
 import type { DatabaseSync } from "node:sqlite";
 
 import { TaskRepository } from
@@ -99,6 +100,7 @@ export class RecommendationService {
                 `Task status '${task.status}' is not eligible for recovery`
             );
 
+            result.explanation = buildRecommendationExplanation(result);
             return result;
         }
 
@@ -117,6 +119,7 @@ export class RecommendationService {
                 "No checkpoints are available for this task"
             );
 
+            result.explanation = buildRecommendationExplanation(result);
             return result;
         }
 
@@ -146,6 +149,7 @@ export class RecommendationService {
                 );
             }
 
+            result.explanation = buildRecommendationExplanation(result);
             return result;
         }
 
@@ -169,6 +173,7 @@ export class RecommendationService {
                 "Task state or validation evidence changed during analysis"
             );
 
+            result.explanation = buildRecommendationExplanation(result);
             return result;
         }
 
@@ -206,6 +211,15 @@ export class RecommendationService {
             );
         }
 
+        if (selected.evidenceSignals) {
+            for (const warning of selected.evidenceSignals.warnings) {
+                if (!result.warnings.includes(warning)) {
+                    result.warnings.push(warning);
+                }
+            }
+        }
+
+        result.explanation = buildRecommendationExplanation(result);
         return result;
     }
 }

@@ -22,6 +22,45 @@ export type RecommendationStatus =
     | "no-checkpoints"
     | "task-not-eligible";
 
+export type EvidenceConfidenceLevel =
+    | "none"
+    | "low"
+    | "moderate"
+    | "reported-strong";
+
+export interface EvidenceConfidence {
+    level: EvidenceConfidenceLevel;
+    basis: string;
+}
+
+export interface EvidenceSignals {
+    staleReasons: string[];
+    contradictoryReasons: string[];
+    warnings: string[];
+}
+
+export interface CandidateComparisonEntry {
+    rank: number;
+    checkpointId: string;
+    label: string;
+    createdAt: string;
+    score: number;
+    completenessScore: number;
+    evidenceCoverage: number;
+    recommendable: boolean;
+    eligible: boolean;
+    decision: "selected" | "alternative" | "rejected";
+    rejectionReasons: string[];
+    comparisonVsSelected?: string;
+}
+
+export interface RecommendationExplanation {
+    confidence: EvidenceConfidence;
+    observedFacts: string[];
+    inferredConclusions: string[];
+    comparisons: CandidateComparisonEntry[];
+}
+
 export interface RecoveryRecommendation {
     policy: RecoveryPolicy;
     schemaVersion: 1;
@@ -37,6 +76,7 @@ export interface RecoveryRecommendation {
 
     reasons: string[];
     warnings: string[];
+    explanation?: RecommendationExplanation;
 
     requiresApproval: true;
     generatedAt: string;

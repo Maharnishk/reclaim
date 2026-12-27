@@ -1,0 +1,40 @@
+# RECLAIM — Phase 5 Completion Progress
+
+## Current Status
+- **Branch:** `phase-5-completion` (branched from `main` at `de9c5f2`)
+- **Current Milestone:** Phase 5.5D — Recovery Workflow Integration Testing
+- **Schema Version:** SQLite V7 (`SCHEMA_VERSION = 7`)
+- **Package Version:** `0.3.0-alpha` (existing Git tags: `v0.2.0-alpha`, `v0.3.0-alpha`, `v0.4.0-alpha`)
+- **Environment:** Windows 11, Node.js `v22.19.0`, npm `11.21.1`, Git `2.51.0.windows.1`
+
+## Verified Initial Baseline (Audit Complete)
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass (0 errors) |
+| `npm test` (with `GIT_EDITOR`/`GIT_PAGER` unset) | **50/50 test files passed, 332/332 tests passed**, Duration: `393.38s` (6m 36s) |
+| `npm test` (with ambient IDE `GIT_EDITOR=false`, `GIT_PAGER=cat`) | 30 failed / 20 passed (203 failed / 129 passed) due to `assertGitEnvironment` rejecting `GIT_EDITOR` |
+| Uncommitted changes at audit time | `README.md` (new content added, unstaged), `docs/ARCHITECTURE.md` (emptied in working tree, unstaged) — preserved, not discarded |
+
+### Baseline Observations & Technical Debt
+1. **Git environment strictness:** `src/core/security/git-environment.ts` strips `GIT_ASKPASS` and `GIT_TERMINAL_PROMPT` but rejects `GIT_EDITOR` and `GIT_PAGER` set by IDE terminals. Preserved for now; evaluate carefully in security/compatibility notes.
+2. **Test execution duration:** `npm test` takes ~393s on Windows with `--maxWorkers=2`, heavily dominated by repeated `git` subprocess spawns and `tsx` CLI subprocesses (e.g., `tests/hook-security-regression.test.ts` ~47s, `tests/handoff.test.ts` ~28s, `tests/restoration.test.ts` ~27s, `tests/checkpoint-repair.test.ts` ~24s, `tests/cli-process.test.ts` ~21s).
+3. **Package metadata:** `package.json` currently has `"main": "index.js"`, no `"bin"` entry, no `"build"` script, no `"files"` allowlist, empty `"description"`, `"license": "ISC"` (note: README says a public license has not yet been selected — flag as developer release decision). `tsconfig.json` has `rootDir`/`outDir` commented out.
+4. **Version mismatch:** `package.json` and `src/cli/program.ts` report `0.3.0-alpha` while Git tag `v0.4.0-alpha` already exists.
+5. **Uncommitted docs:** `docs/ARCHITECTURE.md` was empty in the working tree while `git HEAD` had a 104-line version; preserved untouched during audit and will be properly updated in Phase 5.8.
+
+## Milestone Plan
+
+- [x] **Baseline Audit** — Repo structure, git state, schema V7, typecheck, full test suite (332/332).
+- [x] **Phase 5.5C** — Improved Evidence-Based Recommendations (explainability, candidate comparison, rejection reasons, observed vs inferred, stale/incomplete/contradictory warnings, policy consistency, CLI `--format text` & handoff parity).
+- [ ] **Phase 5.5D** — Recovery Workflow Integration Testing (full E2E workflows, failure paths, rollback, lock contention, retention, migration compatibility, workspace preservation, project verification skill).
+- [ ] **Phase 5.6** — Performance Benchmarking and Optimization (reproducible benchmark script, small/medium/large synthetic repos, latency/memory measurements, justified optimizations only, performance report).
+- [ ] **Phase 5.7** — Packaging and CI/CD (build config, `bin`, `files`, runtime compatibility, `npm pack` + clean local install smoke test, GitHub Actions CI matrix, audit/secret scanning).
+- [ ] **Phase 5.8** — Professional Documentation and Demonstration (README, guides, architecture w/ Mermaid, CLI reference, security model & limitations, CHANGELOG, CONTRIBUTING, SECURITY, reproducible demo).
+- [ ] **Phase 5.9** — Alpha Release Candidate (interrogation/verification/unslop review, full regression suite, build, clean install, artifact inspection, `PHASE-5-FINAL-REPORT.md`).
+
+## Local Milestone Commits
+*(Updated as each milestone is verified and committed.)*
+
+## Known Blockers
+- None at baseline. (Developer decision required later: public license selection, and confirming proposed release version.)

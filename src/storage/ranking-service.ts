@@ -2,6 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { evaluateRecoveryPolicy, resolveRecoveryPolicy } from "../core/recovery/policy.js";
 import { scoreCheckpoint } from "../core/recovery/scoring.js";
 import { assessCheckpointEvidence } from "../core/recovery/evidence.js";
+import {
+    buildRejectionReasons,
+    detectEvidenceSignals
+} from "../core/recovery/recommendation-explain.js";
 import { TaskRepository } from "./repositories/task-repository.js";
 import { SessionRepository } from "./repositories/session-repository.js";
 import { CheckpointRepository } from "./repositories/checkpoint-repository.js";
@@ -70,11 +74,31 @@ export class RankingService {
                 const recommendable = preview?.eligible === true && decision.accepted;
                 reasons.push(`Recovery policy: ${policy}`);
 
+                const evidenceSignals = detectEvidenceSignals(
+                    checkpoint.createdAt,
+                    validations,
+                    score,
+                    evidence
+                );
+                reasons.push(...evidenceSignals.staleReasons);
+                reasons.push(...evidenceSignals.contradictoryReasons);
+
                 reasons.push(`Validation score: ${score.totalScore}/100`);
                 reasons.push(`Evidence completeness: ${evidence.completenessScore}/100`);
                 reasons.push("Evidence is reported, not independently verified");
 
-                candidates.push({ rank: 0, checkpoint, score, evidence, preview, recommendable, reasons });
+                const candidate: RankedCheckpoint = {
+                    rank: 0,
+                    checkpoint,
+                    score,
+                    evidence,
+                    preview,
+                    recommendable,
+                    reasons,
+                    evidenceSignals
+                };
+                candidate.rejectionReasons = buildRejectionReasons(candidate, policy);
+                candidates.push(candidate);
             }
         }
 
