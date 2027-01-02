@@ -1,0 +1,8 @@
+RECLAIM
+Copyright 2026 Maharnish
+
+This product includes software licensed under the Apache License, Version 2.0.
+See LICENSE for the full license text.
+
+Third-party runtime dependencies:
+- commander (MIT License) — https://github.com/tj/commander.js

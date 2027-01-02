@@ -34,6 +34,30 @@ describe("Shared Git environment policy", () => {
             .toThrow("Unsupported Git environment override");
     });
 
+    it("strips ambient GIT_EDITOR and GIT_PAGER case-insensitively without mutating input", () => {
+        const ambient = {
+            PATH: "fixture",
+            GIT_EDITOR: "false",
+            git_editor: "notepad",
+            GIT_PAGER: "cat",
+            git_pager: "less"
+        };
+        expect(() => assertGitEnvironment(ambient)).not.toThrow();
+        const sanitized = createGitEnvironment({}, ambient);
+        expect(sanitized).toEqual({
+            PATH: "fixture",
+            GIT_TERMINAL_PROMPT: "0"
+        });
+        expect(sanitized.GIT_EDITOR).toBeUndefined();
+        expect(sanitized.git_editor).toBeUndefined();
+        expect(sanitized.GIT_PAGER).toBeUndefined();
+        expect(sanitized.git_pager).toBeUndefined();
+        expect(ambient.GIT_EDITOR).toBe("false");
+        expect(ambient.GIT_PAGER).toBe("cat");
+        expect(() => assertGitEnvironment({ ...ambient, GIT_EXEC_PATH: "fixture" }))
+            .toThrow("Unsupported Git environment override");
+    });
+
     it("rejects inherited Git controls", () => {
         expect(() => assertGitEnvironment({ GIT_DIR: "fixture" }))
             .toThrow("Unsupported Git environment override");

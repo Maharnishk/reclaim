@@ -1,7 +1,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { assertCheckpointAvailable } from "./checkpoint-retention.js";
-import { isAbsolute } from "node:path";
+import { isAbsolute, relative } from "node:path";
 
 import { runGit } from "../core/checkpoint/git.js";
 import { inspectWorkspace } from "../core/checkpoint/workspace.js";
@@ -16,6 +16,7 @@ import type {
     RecoveryBlocker,
     RecoveryOptions
 } from "../types/recovery.js";
+import type { WorkspaceState } from "../types/workspace.js";
 
 export class RecoveryService {
     private readonly checkpoints: CheckpointRepository;
@@ -30,7 +31,8 @@ export class RecoveryService {
 
    preview(
     checkpointId: string,
-    options: RecoveryOptions = {}
+    options: RecoveryOptions = {},
+    prefetchedWorkspace?: WorkspaceState
 ): RecoveryPreview {
         const checkpoint =
             this.checkpoints.findById(checkpointId);
@@ -63,9 +65,10 @@ export class RecoveryService {
             throw new Error("Invalid checkpoint ID");
         }
 
-        const workspace = inspectWorkspace(
-            task.workspacePath
-        );
+        const workspace = prefetchedWorkspace &&
+            relative(prefetchedWorkspace.root, task.workspacePath) === ""
+            ? prefetchedWorkspace
+            : inspectWorkspace(task.workspacePath);
 
         const ref =
             `refs/reclaim/checkpoints/${checkpoint.id}`;

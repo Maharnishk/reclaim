@@ -1,9 +1,11 @@
 import { isAbsolute } from "node:path";
 
-// Strip supported IDE prompt variables instead of forwarding them to Git.
+// Strip supported IDE prompt, editor, and pager variables instead of forwarding them to Git.
 const discardedGitVariables = new Set([
     "GIT_ASKPASS",
-    "GIT_TERMINAL_PROMPT"
+    "GIT_TERMINAL_PROMPT",
+    "GIT_EDITOR",
+    "GIT_PAGER"
 ]);
 
 // RECLAIM is a local, trusted-repository tool. Reject other inherited Git

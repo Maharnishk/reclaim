@@ -11,6 +11,10 @@ import type {
     RecoveryPreview
 } from "./recovery.js";
 
+import type {
+    EvidenceSignals
+} from "./recommendation.js";
+
 export interface RankedCheckpoint {
     rank: number;
     checkpoint: Checkpoint;
@@ -19,6 +23,8 @@ export interface RankedCheckpoint {
     preview: RecoveryPreview | null;
     recommendable: boolean;
     reasons: string[];
+    rejectionReasons?: string[];
+    evidenceSignals?: EvidenceSignals;
 }
 
 export interface RankingReport {

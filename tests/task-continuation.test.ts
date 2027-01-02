@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -209,5 +209,36 @@ describe("Developer-approved task continuation", () => {
         expect(JSON.parse(cli("continuation-status"))).toMatchObject({requestId:request.requestId,taskId,status:"armed"});
         expect(JSON.parse(cli("cancel-continuation",request.requestId,"--approve")).status).toBe("cancelled");
         expect(JSON.parse(cli("continuation-status"))).toEqual({status:"none"});
+    });
+    it("accepts a task recorded via a non-canonical or symlink alias of the same repository root", () => {
+        const nonCanonical = join(root, ".");
+        const run = state.startRun("Non-canonical task", "Verify canonical path match", nonCanonical, "grok-build", "noncanon-session");
+        state.interruptRun(run.session.id, run.attempt.id);
+        const armed = continuation.arm(root, run.task.id, approval);
+        expect(armed.taskId).toBe(run.task.id);
+        expect(armed.status).toBe("armed");
+        expect(continuation.cancel(root, armed.requestId, true).status).toBe("cancelled");
+
+        const aliasParent = mkdtempSync(join(tmpdir(), "reclaim-cont-alias-"));
+        const alias = join(aliasParent, "repo-alias");
+        try {
+            let linked = false;
+            try {
+                symlinkSync(root, alias, process.platform === "win32" ? "junction" : "dir");
+                linked = true;
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== "EPERM" && code !== "EACCES") throw error;
+            }
+            if (linked) {
+                const aliasRun = state.startRun("Aliased task", "Verify symlink match", alias, "grok-build", "alias-session");
+                state.interruptRun(aliasRun.session.id, aliasRun.attempt.id);
+                const aliasArmed = continuation.arm(root, aliasRun.task.id, approval);
+                expect(aliasArmed.taskId).toBe(aliasRun.task.id);
+                expect(aliasArmed.status).toBe("armed");
+            }
+        } finally {
+            rmSync(aliasParent, { recursive: true, force: true });
+        }
     });
 });

@@ -54,6 +54,8 @@ import { FailureService } from
 
 import { RecommendationService } from
     "../storage/recommendation-service.js";
+import { formatRecommendationText } from
+    "../core/recovery/recommendation-explain.js";
 
 import {
     RestorationService,
@@ -170,7 +172,7 @@ export function createProgram(
         .description(
             "Local-first recovery engine for AI coding agents"
         )
-        .version("0.3.0-alpha")
+        .version("0.5.0-alpha.0")
         .exitOverride()
         .configureOutput({
             writeOut: write
@@ -368,23 +370,31 @@ export function createProgram(
         .description("Generate a recovery recommendation")
         .argument("<task-id>")
         .option("--policy <mode>", "strict, balanced or exploratory", "balanced")
+        .option("--format <format>", "Output format: json or text", "json")
         .option(
             "--allow-dirty",
             "Allow isolated recovery with ordinary unstaged changes"
         )
         .action((
             taskId: string,
-            args: { allowDirty?: boolean; policy?: string }
+            args: { allowDirty?: boolean; policy?: string; format?: string }
         ) => {
+            const format = args.format ?? "json";
+            if (format !== "json" && format !== "text") {
+                throw new Error("Invalid output format: expected json or text");
+            }
             withDatabase(db => {
-                output(
-                    new RecommendationService(db)
-                        .recommend(taskId, {
-                            policy: resolveRecoveryPolicy(args.policy),
-                            allowDirtyWorkspace:
-                                args.allowDirty === true
-                        })
-                );
+                const result = new RecommendationService(db)
+                    .recommend(taskId, {
+                        policy: resolveRecoveryPolicy(args.policy),
+                        allowDirtyWorkspace:
+                            args.allowDirty === true
+                    });
+                if (format === "text") {
+                    write(formatRecommendationText(result) + "\n");
+                } else {
+                    output(result);
+                }
             });
         });
 

@@ -2,11 +2,18 @@ import type { DatabaseSync } from "node:sqlite";
 import { evaluateRecoveryPolicy, resolveRecoveryPolicy } from "../core/recovery/policy.js";
 import { scoreCheckpoint } from "../core/recovery/scoring.js";
 import { assessCheckpointEvidence } from "../core/recovery/evidence.js";
+import {
+    buildRejectionReasons,
+    detectEvidenceSignals
+} from "../core/recovery/recommendation-explain.js";
 import { TaskRepository } from "./repositories/task-repository.js";
 import { SessionRepository } from "./repositories/session-repository.js";
 import { CheckpointRepository } from "./repositories/checkpoint-repository.js";
 import { ValidationRepository } from "./repositories/validation-repository.js";
 import { checkpointRetentionState } from "./checkpoint-retention.js";
+import { isAbsolute } from "node:path";
+import { inspectWorkspace } from "../core/checkpoint/workspace.js";
+import type { WorkspaceState } from "../types/workspace.js";
 import { RecoveryService } from "./recovery-service.js";
 import type { RecoveryPreview, RecoveryOptions } from "../types/recovery.js";
 import type { RankedCheckpoint, RankingReport } from "../types/ranking.js";
@@ -39,6 +46,7 @@ export class RankingService {
 
         const sessions = this.sessions.findByTask(taskId);
         const candidates: RankedCheckpoint[] = [];
+        let prefetchedWorkspace: WorkspaceState | undefined;
 
         for (const session of sessions) {
             const checkpoints = this.checkpoints.findBySession(session.id);
@@ -53,7 +61,12 @@ export class RankingService {
                 if (retention === "pending" || retention === "retired") {
                     reasons.push(`Checkpoint retention status: ${retention}`);
                 } else {
-                    try { preview = this.recovery.preview(checkpoint.id, options); }
+                    try {
+                        if (prefetchedWorkspace === undefined && isAbsolute(task.workspacePath)) {
+                            prefetchedWorkspace = inspectWorkspace(task.workspacePath);
+                        }
+                        preview = this.recovery.preview(checkpoint.id, options, prefetchedWorkspace);
+                    }
                     catch { reasons.push("Recovery preview unavailable"); }
                 }
 
@@ -70,11 +83,31 @@ export class RankingService {
                 const recommendable = preview?.eligible === true && decision.accepted;
                 reasons.push(`Recovery policy: ${policy}`);
 
+                const evidenceSignals = detectEvidenceSignals(
+                    checkpoint.createdAt,
+                    validations,
+                    score,
+                    evidence
+                );
+                reasons.push(...evidenceSignals.staleReasons);
+                reasons.push(...evidenceSignals.contradictoryReasons);
+
                 reasons.push(`Validation score: ${score.totalScore}/100`);
                 reasons.push(`Evidence completeness: ${evidence.completenessScore}/100`);
                 reasons.push("Evidence is reported, not independently verified");
 
-                candidates.push({ rank: 0, checkpoint, score, evidence, preview, recommendable, reasons });
+                const candidate: RankedCheckpoint = {
+                    rank: 0,
+                    checkpoint,
+                    score,
+                    evidence,
+                    preview,
+                    recommendable,
+                    reasons,
+                    evidenceSignals
+                };
+                candidate.rejectionReasons = buildRejectionReasons(candidate, policy);
+                candidates.push(candidate);
             }
         }
 
