@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { requireWorkspaceRoot } from "../core/security/workspace-guard.js";
+import { isSameWorkspacePath, requireWorkspaceRoot } from "../core/security/workspace-guard.js";
 import { TaskRepository } from "./repositories/task-repository.js";
 import { withTransaction } from "./transaction.js";
 
@@ -11,8 +10,7 @@ const WINDOW_MS = 10 * 60 * 1000;
 
 export function assertContinuationTask(db: DatabaseSync, root: string, taskId: string) {
     const task = new TaskRepository(db).findById(taskId);
-    if (!task || !isAbsolute(task.workspacePath) || relative(root, task.workspacePath) !== "" ||
-        relative(root, realpathSync(task.workspacePath)) !== "") {
+    if (!task || !isAbsolute(task.workspacePath) || !isSameWorkspacePath(root, task.workspacePath)) {
         throw new Error("Task does not belong to this workspace");
     }
     if (task.status !== "failed" && task.status !== "interrupted") {

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runGit } from "../src/core/checkpoint/git.js";
-import { requireWorkspaceRoot } from "../src/core/security/workspace-guard.js";
+import { canonicalizePath, isSameWorkspacePath, requireWorkspaceRoot } from "../src/core/security/workspace-guard.js";
 import { validateRuntimePaths } from "../src/core/security/runtime-path.js";
 
 describe("Shared runtime security checks", () => {
@@ -46,5 +46,35 @@ describe("Shared runtime security checks", () => {
         writeFileSync(join(root, ".reclaim", "fixture.txt"), "fixture");
         runGit(root, ["add", "-f", ".reclaim/fixture.txt"]);
         expect(() => validateRuntimePaths(root)).toThrow("tracked by Git");
+    });
+    it("matches equivalent canonical paths and symlink aliases while rejecting distinct repos", () => {
+        const nested = join(root, "nested");
+        mkdirSync(nested);
+        const nonCanonical = join(nested, "..");
+        const other = mkdtempSync(join(tmpdir(), "reclaim-runtime-other-"));
+        const aliasParent = mkdtempSync(join(tmpdir(), "reclaim-runtime-alias-"));
+        const alias = join(aliasParent, "repo-alias");
+        try {
+            expect(isSameWorkspacePath(root, nonCanonical)).toBe(true);
+            expect(requireWorkspaceRoot(nonCanonical)).toBe(canonicalizePath(root));
+            expect(isSameWorkspacePath(root, nested)).toBe(false);
+            expect(isSameWorkspacePath(root, other)).toBe(false);
+
+            let linked = false;
+            try {
+                symlinkSync(root, alias, process.platform === "win32" ? "junction" : "dir");
+                linked = true;
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== "EPERM" && code !== "EACCES") throw error;
+            }
+            if (linked) {
+                expect(isSameWorkspacePath(root, alias)).toBe(true);
+                expect(requireWorkspaceRoot(alias)).toBe(canonicalizePath(root));
+            }
+        } finally {
+            rmSync(aliasParent, { recursive: true, force: true });
+            rmSync(other, { recursive: true, force: true });
+        }
     });
 });
